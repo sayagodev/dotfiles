@@ -11,8 +11,9 @@ de forma idempotente y sobreviviendo a sus actualizaciones.
 ```
 
 Arranca una TUI (Go + [bubbletea/bubbles](https://github.com/charmbracelet/bubbles))
-donde marcas qué aplicar en esta pasada: config, overrides, host, paquetes
-oficiales, AUR, flatpak, voxtype, herramientas, servicios y Neovim. Tiene toggle de
+donde marcas qué aplicar en esta pasada: config, overrides, host, reglas de
+agentes, paquetes oficiales, AUR, flatpak, voxtype, OpenCode remoto,
+herramientas, servicios y Neovim. Tiene toggle de
 **dry-run**, selección recomendada y al aplicar ejecuta
 `install.sh --only <selección>`: la TUI no reimplementa nada.
 
@@ -199,6 +200,123 @@ Documentación oficial: [modelos](https://voxtype.io/docs/MODEL_SELECTION_GUIDE)
 [configuración](https://voxtype.io/docs/CONFIGURATION) y
 [Parakeet](https://voxtype.io/docs/PARAKEET).
 
+## OpenCode remoto (Telegram + Hyprland, opcional)
+
+Controla OpenCode desde Telegram y deja que use tu escritorio Hyprland,
+el navegador y tmux. Es una categoría opcional: no se instala con
+`./install.sh` sin flags.
+
+```bash
+./install.sh --only agent --dry-run
+./install.sh --only agent
+```
+
+Qué instala:
+
+- `hypr-agent` y `hypr-agent-mcp` en `~/.local/bin`, compilados desde
+  `overlay/.local/share/opencode-remote/`.
+- `wayland-mcp` con un MCP persistente de 10 herramientas para click,
+  teclado y capturas.
+- El envoltorio `playwright-mcp-profile` en `~/.local/bin`, que elige un
+  perfil persistente por proyecto.
+- `@playwright/mcp` global y el bot `@grinev/opencode-telegram-bot`.
+- El comando local `/bypass` del bot y el modo `minimal` por defecto.
+- OpenCode si falta, con su servicio arrancado al final.
+- `apps.json` con el acceso directo a Slack DataMatic si no existe.
+- Los servidores MCP `hypr`, `wayland` y `playwright` en
+  `~/.config/opencode/opencode.json`, con backup previo.
+- `~/.config/systemd/user/opencode-telegram.service`, habilitado en
+  `graphical-session.target`.
+- El autostart en `overlay/.config/hypr/custom.lua` para arrancar
+  `opencode service start` y el bot con la sesión.
+
+El token del bot no se versiona. Si ejecutas `./install.sh --only agent`
+desde una terminal, el instalador te pedirá el token y tu user ID y dejará
+el bot configurado. Si lo ejecutas desde la TUI o sin TTY, instala todo pero
+tendrás que configurar el token aparte:
+
+1. En Telegram, `@BotFather` → `/newbot` → copia el token.
+2. En Telegram, `@userinfobot` → copia tu ID numérico.
+3. Ejecuta:
+
+```bash
+~/.local/share/opencode-remote/scripts/configure-telegram.sh
+systemctl --user start opencode-telegram
+```
+
+El script escribe `~/.config/opencode-telegram-bot/.env` con permisos `0600`
+y lee la contraseña del servicio de OpenCode. No pegues el token en el repo.
+
+Comandos útiles:
+
+```bash
+hypr-agent doctor
+hypr-agent windows
+hypr-agent focus "class:firefox"
+hypr-agent screenshot ./escritorio.png
+systemctl --user status opencode-telegram
+journalctl --user -u opencode-telegram -f
+```
+
+Seguridad:
+
+- El bot solo responde a `TELEGRAM_ALLOWED_USER_ID`.
+- `open_app`, `close_window` y `move_window` piden aprobación en Telegram.
+- Playwright usa un perfil aislado y bloquea `browser_evaluate`,
+  `browser_run_code_unsafe`, subida de archivos y herramientas de red.
+- OpenCode escucha en `127.0.0.1`; no se abre ningún puerto.
+
+Rendimiento:
+
+- El bot viene en modo `minimal`: no muestra pensamientos, tool calls ni
+  footer; solo la respuesta útil.
+- Playwright usa un perfil persistente por proyecto
+  (`playwright-mcp-profile`) y cierra el navegador tras 5 minutos sin uso.
+- La interacción web usa el árbol de accesibilidad y referencias, no
+  clics por píxeles; los screenshots se reservan para la prueba final.
+- El MCP de Wayland es persistente y expone solo 10 herramientas, en vez
+  de lanzar el CLI en cada clic.
+- Para menos razonamiento en DeepSeek, cambia la variante a `low` con
+  `/models` en Telegram.
+- `/bypass` alterna las aprobaciones de Hyprland; por defecto quedan en
+  `allow`. Envía `/reload` después de cambiarlo.
+
+La lista de aplicaciones permitidas vive en
+`~/.config/opencode-remote/apps.json`. Si no existe, se usan los valores por
+defecto. Para añadir una app, copia una entrada de `apps.json` del proyecto
+y reinicia OpenCode.
+
+### Perfiles de Playwright
+
+El wrapper `playwright-mcp-profile` elige el perfil así:
+
+1. `OPENCODE_PLAYWRIGHT_PROFILE` si está definido.
+2. La primera línea de `.playwright-profile` en el proyecto o un padre.
+3. El nombre del directorio del proyecto.
+
+Los perfiles viven en
+`~/.local/share/opencode-remote/playwright-profiles/<perfil>` con permisos
+`0700`. Usa `personal` para navegación general y un nombre por proyecto
+(`datamatic`, `hipocampus`…) para conservar logins distintos de Vercel,
+GitHub o Slack.
+
+Para el primer login con navegador visible:
+
+```bash
+PLAYWRIGHT_HEADED=1 playwright-mcp-profile
+```
+
+O con el CLI, apuntando al mismo perfil:
+
+```bash
+playwright-cli open --persistent \
+  --profile ~/.local/share/opencode-remote/playwright-profiles/personal \
+  https://vercel.com
+```
+
+El código de desarrollo vive en `~/workspace/opencode-remote/`; la copia que
+instala dotfiles está en `overlay/.local/share/opencode-remote/`.
+
 ## RustDesk (Wayland, opcional)
 
 RustDesk normal no permite acceso desatendido en Wayland. La instalación
@@ -273,7 +391,8 @@ Regla al añadir algo nuevo:
    (`launcher`, `statusbar`, `wallpaper-app`, `browser.sh`, `filemanager`,
    `terminal.sh`, `editor.sh`, `dock-disabled`, `waybar-disabled`).
 4. Copia `hosts/<hostname>/hypr/monitors.lua` si existe el perfil.
-5. Añade las rutas necesarias al `blacklist` del instalador de ML4W y
+5. Clona o actualiza `~/.agents` y enlaza `~/.config/opencode/AGENTS.md`.
+6. Añade las rutas necesarias al `blacklist` del instalador de ML4W y
    habilita `wayscriber.service` con un symlink en
    `graphical-session.target.wants` (sin necesitar sesión activa).
 
@@ -291,14 +410,20 @@ Regla al añadir algo nuevo:
 - `--voxtype`: dictado opcional. Instala `voxtype` desde AUR, sus
   dependencias, el modelo de `hosts/<perfil>/voxtype/config.toml` y
   habilita el servicio. Ver la sección de Voxtype.
+- `--agent`: OpenCode remoto. Instala OpenCode si falta, el CLI y MCP de
+  Hyprland, `wayland-mcp`, Playwright MCP con perfiles persistentes, el bot
+  de Telegram, `/bypass`, el modo `minimal` y su servicio de usuario. Si hay
+  TTY, pide el token del bot. Ver la sección de OpenCode remoto.
 - `--only links,overrides,host,…`: ejecuta solo esas categorías. Es lo que
-  usa la TUI. Válidas: `links`, `overrides`, `host`, `native`, `aur`,
-  `flatpak`, `tools`, `system`, `nvim`, `voxtype` (y el alias `packages`).
+  usa la TUI. Válidas: `links`, `overrides`, `host`, `dotagents`, `native`,
+  `aur`, `flatpak`, `tools`, `system`, `nvim`, `voxtype`, `agent` (y el
+  alias `packages`).
 - `--native-pkgs "firefox kitty"`, `--aur-pkgs "blesh-git"`,
   `--flatpak-apps "org.telegram.desktop"`: instala exactamente esos
   paquetes en vez de la lista completa. Con selección manual no se añaden
   los paquetes de hardware del host.
-- `--all`: todo lo anterior, incluido Voxtype. `--dry-run` no escribe nada.
+- `--all`: todo lo anterior, incluidos Voxtype y OpenCode remoto. `--dry-run`
+  no escribe nada.
 
 ### Copias de seguridad
 
@@ -333,12 +458,15 @@ overlay/                    espejo de $HOME; se enlaza con symlinks
   .config/kanata/           remapeo de teclado
   .config/environment.d/    XMODIFIERS / SDL_IM_MODULE para systemd
   .config/systemd/user/     wayscriber.service
+  .config/opencode-remote/  apps.json con accesos directos (categoría agent)
+  .local/share/opencode-remote/  CLI + MCP de Hyprland (categoría agent)
 overrides/                  ficheros de ML4W que no tienen hook
   .upstream/                copia del upstream de la versión base
   BASE_VERSION              versión de ML4W sobre la que se tomaron
 hosts/<perfil>/             monitores, paquetes y config de voxtype
 packages/                   native / aur / flatpak (generados)
 system/                     servicios, grupos, unidades de usuario
+  opencode-telegram.service.in  plantilla del bot (categoría agent)
 scripts/
   check.sh                  bash -n, luac, jq, shellcheck, gofmt, go vet
   check-drift.sh            ¿cambió upstream lo que overrideo?
@@ -358,6 +486,9 @@ usuario y unidades de usuario. Se aplican con `--system`.
   salvo `shobun.jpg`.
 - Historiales, cachés, `.nvm`, `~/.local/bin`, `~/.config/gh`, claves SSH.
 - `~/.config/rustdesk/`: ID, clave privada, contraseña y token de acceso.
+- `~/.config/opencode-telegram-bot/.env`: token del bot y contraseña del
+  servicio de OpenCode. Se genera con la categoría `agent` y permisos
+  `0600`.
 - Modelos de voxtype (`~/.local/share/voxtype/models`): pesan cientos de
   MB y se descargan con `./install.sh --only voxtype`.
 - Binarios grandes (`oh-my-posh`, `ocx`). Se reinstalan con
@@ -374,7 +505,10 @@ Detectado al contrastar con el sistema real, pendiente de decisión:
 - **`~/.gitconfig`**: identidad y credential helper de `gh`. Versionable,
   pero expone tu email en el repo.
 - **`~/.config/opencode/opencode.json`** y `~/.agents/`. `~/.agents` ya es
-  su propio repo git; `cli.json` es 0600 (auth) y no debe versionarse.
+  su propio repo git; la categoría `dotagents` lo clona/actualiza y enlaza
+  `AGENTS.md`, pero no se versiona aquí. `cli.json` es 0600 (auth) y no
+  debe versionarse. La categoría `agent` modifica `opencode.json` con
+  `configure-opencode.sh`, que hace backup antes de añadir los MCP.
 - **Apps referenciadas y no instaladas**: `pinta` (screenshot-editor) y los
   flatpaks `org.gnome.Calculator` y `com.tomjwatson.Emote`. Las settings
   apuntan a ellas, así que hoy fallarían: o se añaden a `packages/` o se

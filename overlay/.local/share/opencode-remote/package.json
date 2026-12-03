@@ -1,0 +1,27 @@
+{
+  "name": "opencode-remote",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Control remoto de OpenCode sobre Hyprland",
+  "bin": {
+    "hypr-agent": "./dist/cli.js",
+    "hypr-agent-mcp": "./dist/mcp.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "clean": "rm -rf dist",
+    "test:e2e": "bash test/e2e.sh"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  },
+  "engines": {
+    "node": ">=22.14"
+  }
+}

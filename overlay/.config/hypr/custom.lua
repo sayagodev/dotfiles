@@ -71,6 +71,10 @@ hl.on("hyprland.start", function()
 	hl.exec_cmd("blueman-applet")
 	-- Voxtype: graphical-session.target está inactivo, iniciar explícitamente
 	hl.exec_cmd("systemctl --user start voxtype.service")
+	-- OpenCode remoto: servicio de OpenCode y bot de Telegram.
+	-- Si la categoría no está instalada, los comandos no rompen la sesión.
+	hl.exec_cmd(HOME .. "/.opencode/bin/opencode service start 2>/dev/null || true")
+	hl.exec_cmd("systemctl --user start opencode-telegram.service 2>/dev/null || true")
 	-- No Suspend: re-aplica el estado si quedó activo (marker en ml4w/settings)
 	hl.exec_cmd(HOME .. "/.config/ml4w/scripts/ml4w-toggle-no-suspend start")
 end)

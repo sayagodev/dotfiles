@@ -1,0 +1,8 @@
+{
+  "apps": {
+    "slack-web": {
+      "command": ["google-chrome", "--new-tab", "https://datamaticsoftware.slack.com"],
+      "description": "Slack DataMatic en Chrome"
+    }
+  }
+}

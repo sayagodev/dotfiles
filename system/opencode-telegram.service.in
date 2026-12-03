@@ -1,0 +1,17 @@
+[Unit]
+Description=OpenCode Telegram Bot
+Documentation=https://github.com/grinev/opencode-telegram-bot
+After=network.target graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+Environment=HOME=%h
+Environment=PATH=__NODE_BIN_DIR__:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=__NODE__ __BOT_BIN__ start
+ExecStartPost=/bin/bash -c 'sleep 8; %h/.config/opencode-telegram-bot/local-commands/register-commands.sh || true'
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

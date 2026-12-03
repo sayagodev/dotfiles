@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Lanza Playwright MCP con un perfil persistente por proyecto.
+#
+# Perfil:
+#   1. OPENCODE_PLAYWRIGHT_PROFILE si está definido.
+#   2. Primera línea de .playwright-profile en el proyecto o un padre.
+#   3. Nombre del directorio actual.
+#
+# Los perfiles viven en:
+#   ${XDG_DATA_HOME:-$HOME/.local/share}/opencode-remote/playwright-profiles/<perfil>
+#
+# Para ver el navegador y hacer el primer login:
+#   PLAYWRIGHT_HEADED=1 playwright-mcp-profile
+set -euo pipefail
+
+profile="${OPENCODE_PLAYWRIGHT_PROFILE:-}"
+
+if [[ -z $profile ]]; then
+    dir="$PWD"
+    while [[ "$dir" != "/" ]]; do
+        if [[ -f "$dir/.playwright-profile" ]]; then
+            profile="$(head -n1 "$dir/.playwright-profile" | tr -d '[:space:]')"
+            break
+        fi
+        dir="$(dirname "$dir")"
+    done
+fi
+
+if [[ -z $profile ]]; then
+    profile="$(basename "$PWD")"
+fi
+
+profile="$(printf '%s' "$profile" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')"
+[[ -n $profile ]] || profile="default"
+
+base="${XDG_DATA_HOME:-$HOME/.local/share}/opencode-remote/playwright-profiles"
+profile_dir="$base/$profile"
+mkdir -p "$profile_dir"
+chmod 700 "$base" "$profile_dir" 2>/dev/null || true
+
+args=(--headless)
+if [[ "${PLAYWRIGHT_HEADED:-0}" == "1" ]]; then
+    args=(--headed)
+fi
+args+=(--user-data-dir "$profile_dir" --idle-timeout "${PLAYWRIGHT_IDLE_TIMEOUT_MS:-300000}")
+
+if [[ -x /usr/bin/chromium ]]; then
+    args+=(--executable-path /usr/bin/chromium)
+elif [[ -x /usr/bin/google-chrome-stable ]]; then
+    args+=(--executable-path /usr/bin/google-chrome-stable)
+elif [[ -x /usr/bin/google-chrome ]]; then
+    args+=(--executable-path /usr/bin/google-chrome)
+fi
+
+printf 'playwright-mcp-profile: profile=%s dir=%s\n' "$profile" "$profile_dir" >&2
+exec playwright-mcp "${args[@]}" "$@"

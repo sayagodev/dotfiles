@@ -14,6 +14,7 @@
 #    ./install.sh --system        # habilita servicios y grupos
 #    ./install.sh --nvim          # clona tu repo de Neovim
 #    ./install.sh --voxtype       # dictado opcional: paquete, modelo y servicio
+#    ./install.sh --agent         # OpenCode remoto: Telegram + MCP de Hyprland
 #    ./install.sh --all           # todo lo anterior
 #    ./install.sh --only links,overrides
 #                                 # solo esas categorías (lo usa la TUI)
@@ -40,6 +41,7 @@ DO_TOOLS=0
 DO_SYSTEM=0
 DO_NVIM=0
 DO_VOXTYPE=0
+DO_AGENT=0
 ONLY=""
 NATIVE_PKGS_SET=0
 AUR_PKGS_SET=0
@@ -60,7 +62,8 @@ while (($#)); do
         --system) DO_SYSTEM=1 ;;
         --nvim) DO_NVIM=1 ;;
         --voxtype) DO_VOXTYPE=1 ;;
-        --all) DO_PACKAGES=1; DO_TOOLS=1; DO_SYSTEM=1; DO_NVIM=1; DO_VOXTYPE=1 ;;
+        --agent) DO_AGENT=1 ;;
+        --all) DO_PACKAGES=1; DO_TOOLS=1; DO_SYSTEM=1; DO_NVIM=1; DO_VOXTYPE=1; DO_AGENT=1 ;;
         --only)
             [[ -n ${2:-} ]] || { echo "--only necesita una lista (ej: links,overrides)" >&2; exit 2; }
             ONLY="$2"; shift ;;
@@ -144,6 +147,11 @@ fail() {
 }
 
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# version_ge <actual> <mínima>: compara versiones con sort -V.
+version_ge() {
+    [[ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" == "$2" ]]
+}
 
 # -------------------------------------------------------------
 # sudo y salida en vivo
@@ -539,6 +547,54 @@ do_host() {
 }
 
 # -------------------------------------------------------------
+# Agentes: ~/.agents (reglas y skills, repo aparte)
+# -------------------------------------------------------------
+do_dotagents() {
+    step "Reglas de agentes (~/.agents)"
+    local dest="$REAL_HOME/.agents"
+    local repo_ssh="git@github.com:sayagodev/.agents.git"
+    local repo_https="https://github.com/sayagodev/.agents.git"
+
+    if ! have git; then
+        fail "falta git" "sudo pacman -S git"
+        return
+    fi
+
+    if [[ -d $dest/.git ]]; then
+        if [[ -n "$(git -C "$dest" status --porcelain 2>/dev/null)" ]]; then
+            warn "~/.agents tiene cambios locales; no se actualiza" \
+                "Haz commit o stash en ~/.agents y repite"
+        elif ((DRY_RUN)); then
+            info "[dry-run] git -C $dest pull --ff-only"
+        elif git -C "$dest" pull --ff-only >>"$LOG_FILE" 2>&1; then
+            ok "~/.agents actualizado"
+        else
+            warn "no se pudo actualizar ~/.agents" \
+                "Revisa red o ejecuta: git -C ~/.agents pull --ff-only"
+        fi
+    elif [[ -e $dest ]]; then
+        warn "$dest existe pero no es un repo git; se omite" \
+            "Muévelo o clónalo a mano"
+    elif ((DRY_RUN)); then
+        info "[dry-run] git clone $repo_ssh $dest"
+    elif git clone "$repo_ssh" "$dest" >>"$LOG_FILE" 2>&1; then
+        ok "~/.agents clonado"
+    elif git clone "$repo_https" "$dest" >>"$LOG_FILE" 2>&1; then
+        ok "~/.agents clonado (HTTPS)"
+    else
+        fail "no se pudo clonar ~/.agents" \
+            "Clónalo a mano: git clone $repo_ssh ~/.agents"
+        return
+    fi
+
+    if [[ -f $dest/AGENTS.md ]]; then
+        link_path ".config/opencode/AGENTS.md" "$dest/AGENTS.md"
+    else
+        warn "$dest/AGENTS.md no existe; no se enlaza"
+    fi
+}
+
+# -------------------------------------------------------------
 # Paquetes
 # -------------------------------------------------------------
 do_native() {
@@ -859,6 +915,400 @@ do_voxtype() {
 }
 
 # -------------------------------------------------------------
+# OpenCode remoto (Telegram + MCP de Hyprland, opcional)
+# -------------------------------------------------------------
+do_agent() {
+    step "OpenCode remoto (Telegram + MCP de Hyprland)"
+
+    if ! have hyprctl; then
+        warn "no hay Hyprland en esta sesión; se omite opencode-remote"
+        warn "ejecuta esta categoría dentro de una sesión Hyprland"
+        return
+    fi
+    if ! have node; then
+        fail "falta node" \
+            "Instala nvm con ./install.sh --tools y abre un shell nuevo, o: sudo pacman -S nodejs npm"
+        return
+    fi
+    local node_version
+    node_version="$(node --version 2>/dev/null | sed 's/^v//')"
+    if ! version_ge "$node_version" "22.14"; then
+        fail "Node $node_version es demasiado antiguo" \
+            "Necesitas Node 22.14 o superior; con nvm: nvm install 22 && nvm alias default 22"
+        return
+    fi
+    if ! have jq; then
+        fail "falta jq" "sudo pacman -S jq"
+        return
+    fi
+    if ! have grim; then
+        fail "falta grim" "sudo pacman -S grim"
+        return
+    fi
+    if ! have tmux; then
+        warn "falta tmux; el agente no podrá gestionar servidores persistentes" \
+            "sudo pacman -S tmux"
+    fi
+    if ! have curl || ! have tar; then
+        fail "faltan curl o tar para instalar wayland-mcp" \
+            "sudo pacman -S curl tar"
+        return
+    fi
+    if ! have chromium && ! have google-chrome && ! have google-chrome-stable; then
+        fail "falta Chromium o Chrome para Playwright" \
+            "sudo pacman -S chromium"
+        return
+    fi
+    if ! have opencode; then
+        if [[ -x $REAL_HOME/.opencode/bin/opencode ]]; then
+            export PATH="$REAL_HOME/.opencode/bin:$PATH"
+        elif ((DRY_RUN)); then
+            info "[dry-run] instalar OpenCode con el instalador oficial"
+        elif run_logged "instalando OpenCode" \
+            bash -c 'curl -fsSL https://opencode.ai/install | bash'; then
+            export PATH="$REAL_HOME/.opencode/bin:$PATH"
+            ok "OpenCode instalado"
+        else
+            fail "no se pudo instalar OpenCode" \
+                "Instálalo a mano: curl -fsSL https://opencode.ai/install | bash"
+            return
+        fi
+    fi
+
+    local src="$DOTFILES_DIR/overlay/.local/share/opencode-remote"
+    local dst="${XDG_DATA_HOME:-$REAL_HOME/.local/share}/opencode-remote"
+    if [[ ! -d $src ]]; then
+        fail "falta el código de opencode-remote en el repo" \
+            "Revisa overlay/.local/share/opencode-remote"
+        return
+    fi
+
+    if ((DRY_RUN)); then
+        info "[dry-run] copiar $src -> $dst"
+    else
+        mkdir -p "$dst" 2>>"$LOG_FILE" || {
+            fail "no se pudo crear $dst" "Comprueba permisos de $(dirname "$dst")"
+            return
+        }
+        if cp -a "$src/." "$dst/" 2>>"$LOG_FILE"; then
+            ok "código copiado a $dst"
+        else
+            fail "no se pudo copiar el código a $dst" "Revisa $LOG_FILE"
+            return
+        fi
+    fi
+
+    local pkg=""
+    have pnpm && pkg=pnpm
+    [[ -z $pkg ]] && have npm && pkg=npm
+    if [[ -z $pkg ]]; then
+        fail "falta pnpm o npm" "Instala pnpm: sudo pacman -S pnpm"
+        return
+    fi
+
+    if ((DRY_RUN)); then
+        if [[ $pkg == pnpm ]]; then
+            info "[dry-run] cd $dst && pnpm install --frozen-lockfile"
+        else
+            info "[dry-run] cd $dst && npm install --no-audit --no-fund"
+        fi
+        info "[dry-run] cd $dst && ./node_modules/.bin/tsc -p tsconfig.json"
+    else
+        local install_ok=0
+        if [[ $pkg == pnpm ]]; then
+            (cd "$dst" && pnpm install --frozen-lockfile >>"$LOG_FILE" 2>&1) &&
+                install_ok=1
+        else
+            (cd "$dst" && npm install --no-audit --no-fund >>"$LOG_FILE" 2>&1) &&
+                install_ok=1
+        fi
+        if ((!install_ok)); then
+            fail "no se pudieron instalar las dependencias de opencode-remote" \
+                "Revisa $LOG_FILE y ejecuta: cd $dst && $pkg install"
+            return
+        fi
+        if (cd "$dst" && ./node_modules/.bin/tsc -p tsconfig.json >>"$LOG_FILE" 2>&1); then
+            ok "hypr-agent compilado"
+        else
+            fail "no se pudo compilar hypr-agent" \
+                "Revisa $LOG_FILE y ejecuta: cd $dst && ./node_modules/.bin/tsc -p tsconfig.json"
+            return
+        fi
+    fi
+
+    local bin_dir="$REAL_HOME/.local/bin"
+    if ((DRY_RUN)); then
+        info "[dry-run] crear $bin_dir/hypr-agent y $bin_dir/hypr-agent-mcp"
+    else
+        mkdir -p "$bin_dir" 2>>"$LOG_FILE" || {
+            fail "no se pudo crear $bin_dir" "Comprueba permisos de $REAL_HOME/.local"
+            return
+        }
+        cat > "$bin_dir/hypr-agent" <<EOF
+#!/usr/bin/env bash
+exec node "$dst/dist/cli.js" "\$@"
+EOF
+        cat > "$bin_dir/hypr-agent-mcp" <<EOF
+#!/usr/bin/env bash
+exec node "$dst/dist/mcp.js" "\$@"
+EOF
+        chmod 755 "$bin_dir/hypr-agent" "$bin_dir/hypr-agent-mcp" 2>>"$LOG_FILE"
+        if install -Dm755 "$dst/scripts/playwright-mcp-profile" \
+            "$bin_dir/playwright-mcp-profile" 2>>"$LOG_FILE"; then
+            ok "envoltorio playwright-mcp-profile"
+        else
+            fail "no se pudo instalar playwright-mcp-profile" \
+                "Revisa $dst/scripts/playwright-mcp-profile"
+        fi
+        ok "envoltorios hypr-agent y hypr-agent-mcp"
+    fi
+
+    if ! have wayland-mcp; then
+        if ((DRY_RUN)); then
+            info "[dry-run] descargar wayland-mcp 0.5.2 en $bin_dir"
+        else
+            local wl_arch=""
+            case "$(uname -m)" in
+                x86_64|amd64) wl_arch=amd64 ;;
+                aarch64|arm64) wl_arch=arm64 ;;
+                *) warn "arquitectura no soportada por wayland-mcp: $(uname -m)" ;;
+            esac
+            if [[ -n $wl_arch ]]; then
+                local wl_tmp
+                wl_tmp="$(mktemp -d)"
+                if curl -fsSL --retry 3 -o "$wl_tmp/wayland-mcp.tar.gz" \
+                    "https://github.com/alex-oleshkevich/wayland-mcp/releases/download/v0.5.2/wayland-mcp-v0.5.2-linux-${wl_arch}.tar.gz" &&
+                    tar xzf "$wl_tmp/wayland-mcp.tar.gz" -C "$wl_tmp" &&
+                    install -Dm755 \
+                        "$wl_tmp/wayland-mcp-v0.5.2-linux-${wl_arch}/wayland-mcp" \
+                        "$bin_dir/wayland-mcp"; then
+                    ok "wayland-mcp instalado"
+                else
+                    fail "no se pudo instalar wayland-mcp" \
+                        "Descárgalo de https://github.com/alex-oleshkevich/wayland-mcp/releases"
+                fi
+                rm -rf "$wl_tmp"
+            fi
+        fi
+    else
+        ok "wayland-mcp ya instalado"
+    fi
+
+    if ! have playwright-mcp; then
+        if ((DRY_RUN)); then
+            info "[dry-run] npm install -g @playwright/mcp@0.0.86"
+        elif run_logged "instalando Playwright MCP" \
+            npm install -g @playwright/mcp@0.0.86; then
+            ok "Playwright MCP instalado"
+        else
+            fail "no se pudo instalar Playwright MCP" \
+                "npm install -g @playwright/mcp@0.0.86"
+        fi
+    else
+        ok "Playwright MCP ya instalado"
+    fi
+
+    if ! have opencode-telegram; then
+        if ((DRY_RUN)); then
+            info "[dry-run] npm install -g @grinev/opencode-telegram-bot@0.30.2"
+        elif run_logged "instalando bot de Telegram" \
+            npm install -g @grinev/opencode-telegram-bot@0.30.2; then
+            ok "bot de Telegram instalado"
+        else
+            fail "no se pudo instalar el bot de Telegram" \
+                "npm install -g @grinev/opencode-telegram-bot@0.30.2"
+        fi
+    else
+        ok "bot de Telegram ya instalado"
+    fi
+
+    local opencode_bin=""
+    have opencode && opencode_bin="$(command -v opencode)"
+    [[ -z $opencode_bin && -x $REAL_HOME/.opencode/bin/opencode ]] && \
+        opencode_bin="$REAL_HOME/.opencode/bin/opencode"
+    if [[ -z $opencode_bin ]]; then
+        fail "falta el binario de OpenCode" \
+            "Instálalo con: curl -fsSL https://opencode.ai/install | bash"
+        return
+    fi
+    export PATH="$(dirname "$opencode_bin"):$PATH"
+    if ((DRY_RUN)); then
+        info "[dry-run] $opencode_bin service start"
+    elif "$opencode_bin" service start >>"$LOG_FILE" 2>&1; then
+        ok "servicio OpenCode iniciado"
+    else
+        fail "no se pudo iniciar el servicio de OpenCode" \
+            "Ejecuta: $opencode_bin service start"
+        return
+    fi
+
+    if ((DRY_RUN)); then
+        info "[dry-run] bash $dst/scripts/configure-opencode.sh"
+    elif run_logged "configurando MCPs en OpenCode" \
+        bash "$dst/scripts/configure-opencode.sh"; then
+        ok "MCPs hypr, wayland y playwright configurados en OpenCode"
+    else
+        fail "no se pudieron configurar los MCPs" \
+            "Ejecuta: bash $dst/scripts/configure-opencode.sh"
+    fi
+
+    local env_file="$REAL_HOME/.config/opencode-telegram-bot/.env"
+    if [[ -n ${TELEGRAM_BOT_TOKEN:-} && -n ${TELEGRAM_ALLOWED_USER_ID:-} ]]; then
+        if ((DRY_RUN)); then
+            info "[dry-run] configurar el bot desde TELEGRAM_BOT_TOKEN y TELEGRAM_ALLOWED_USER_ID"
+        elif run_logged "configurando el bot de Telegram" \
+            bash "$dst/scripts/configure-telegram.sh"; then
+            ok "bot de Telegram configurado"
+        else
+            fail "no se pudo configurar el bot de Telegram" \
+                "Ejecuta: bash $dst/scripts/configure-telegram.sh"
+        fi
+    elif [[ -f $env_file ]]; then
+        ok "bot ya configurado ($env_file)"
+    elif [[ -t 0 && -t 1 ]]; then
+        if ((DRY_RUN)); then
+            info "[dry-run] pedir token del bot y configurarlo"
+        elif run_logged "configurando el bot de Telegram" \
+            bash "$dst/scripts/configure-telegram.sh"; then
+            ok "bot de Telegram configurado"
+        else
+            fail "no se pudo configurar el bot de Telegram" \
+                "Ejecuta: bash $dst/scripts/configure-telegram.sh"
+        fi
+    else
+        warn "bot sin configurar; ejecuta: bash $dst/scripts/configure-telegram.sh"
+    fi
+
+    local settings_file="$REAL_HOME/.config/opencode-telegram-bot/settings.json"
+    if ((DRY_RUN)); then
+        info "[dry-run] configurar el bot en modo minimal"
+    else
+        mkdir -p "$(dirname "$settings_file")" 2>>"$LOG_FILE" || true
+        if [[ -f $settings_file ]]; then
+            if jq '.outputMode = "minimal" | .showThinkingContent = false | .showAssistantRunFooter = false' \
+                "$settings_file" >"$settings_file.tmp" 2>>"$LOG_FILE"; then
+                mv "$settings_file.tmp" "$settings_file"
+                ok "bot en modo minimal"
+            else
+                rm -f "$settings_file.tmp"
+                warn "no se pudo actualizar settings.json"
+            fi
+        else
+            printf '%s\n' '{"outputMode":"minimal","showThinkingContent":false,"showAssistantRunFooter":false}' \
+                >"$settings_file"
+            chmod 600 "$settings_file" 2>/dev/null || true
+            ok "bot en modo minimal"
+        fi
+    fi
+
+    local apps_src="$DOTFILES_DIR/overlay/.config/opencode-remote/apps.json"
+    local apps_dst="$REAL_HOME/.config/opencode-remote/apps.json"
+    if [[ -f $apps_src ]]; then
+        if ((DRY_RUN)); then
+            info "[dry-run] instalar $apps_dst si falta"
+        elif [[ ! -f $apps_dst ]]; then
+            if install -Dm644 "$apps_src" "$apps_dst" 2>>"$LOG_FILE"; then
+                ok "apps.json instalado"
+            else
+                warn "no se pudo instalar apps.json"
+            fi
+        else
+            ok "apps.json ya existe"
+        fi
+    fi
+
+    local commands_dir="$REAL_HOME/.config/opencode-telegram-bot/local-commands"
+    if ((DRY_RUN)); then
+        info "[dry-run] instalar /bypass y el registro de comandos del bot"
+    else
+        mkdir -p "$commands_dir" 2>>"$LOG_FILE" || true
+        if install -Dm700 "$dst/scripts/telegram-bypass.sh" \
+            "$commands_dir/bypass.sh" 2>>"$LOG_FILE"; then
+            ok "comando /bypass instalado"
+        else
+            fail "no se pudo instalar /bypass" \
+                "Revisa $dst/scripts/telegram-bypass.sh"
+        fi
+        cat >"$commands_dir/bypass.json" <<EOF
+{
+  "description": "Activar o desactivar aprobaciones de Hyprland",
+  "exec": "$commands_dir/bypass.sh",
+  "allowWhenBusy": true
+}
+EOF
+        chmod 600 "$commands_dir/bypass.json" 2>>"$LOG_FILE" || true
+        if install -Dm700 "$dst/scripts/register-telegram-commands.sh" \
+            "$commands_dir/register-commands.sh" 2>>"$LOG_FILE"; then
+            ok "registro de /bypass preparado"
+        else
+            fail "no se pudo preparar el registro de comandos" \
+                "Revisa $dst/scripts/register-telegram-commands.sh"
+        fi
+        if bash "$commands_dir/bypass.sh" --apply >>"$LOG_FILE" 2>&1; then
+            ok "bypass de Hyprland aplicado según su estado"
+        else
+            warn "no se pudo aplicar el estado del bypass"
+        fi
+    fi
+
+    if ! have systemctl; then
+        warn "systemctl no disponible; no se instala el servicio del bot"
+        return
+    fi
+
+    local unit_src="$DOTFILES_DIR/system/opencode-telegram.service.in"
+    local unit_dst="$REAL_HOME/.config/systemd/user/opencode-telegram.service"
+    if [[ ! -f $unit_src ]]; then
+        fail "falta system/opencode-telegram.service.in" "El repo está incompleto"
+        return
+    fi
+
+    if ((DRY_RUN)); then
+        info "[dry-run] generar $unit_dst"
+        info "[dry-run] systemctl --user daemon-reload && systemctl --user enable opencode-telegram.service"
+        return
+    fi
+
+    local node_bin bot_bin node_dir
+    node_bin="$(command -v node)"
+    bot_bin="$(command -v opencode-telegram || true)"
+    if [[ -z $bot_bin ]]; then
+        warn "no encuentro opencode-telegram; no se genera el servicio"
+        return
+    fi
+    node_dir="$(dirname "$node_bin")"
+    mkdir -p "$(dirname "$unit_dst")" 2>>"$LOG_FILE" || {
+        fail "no se pudo crear $(dirname "$unit_dst")" "Comprueba permisos"
+        return
+    }
+    sed -e "s|__NODE__|$node_bin|g" \
+        -e "s|__BOT_BIN__|$bot_bin|g" \
+        -e "s|__NODE_BIN_DIR__|$node_dir|g" \
+        "$unit_src" >"$unit_dst" 2>>"$LOG_FILE" || {
+        fail "no se pudo generar el servicio del bot" "Revisa $LOG_FILE"
+        return
+    }
+    systemctl --user daemon-reload >>"$LOG_FILE" 2>&1 || true
+    if systemctl --user enable opencode-telegram.service >>"$LOG_FILE" 2>&1; then
+        ok "opencode-telegram.service habilitado"
+    else
+        warn "no se pudo habilitar el servicio" \
+            "Ejecuta: systemctl --user enable opencode-telegram.service"
+    fi
+
+    if [[ -f $env_file ]]; then
+        if systemctl --user restart opencode-telegram.service >>"$LOG_FILE" 2>&1; then
+            ok "bot de Telegram iniciado"
+        else
+            warn "no se pudo iniciar el bot" \
+                "Revisa: systemctl --user status opencode-telegram"
+        fi
+    else
+        warn "el servicio queda habilitado pero no iniciado; configura el bot y ejecuta: systemctl --user start opencode-telegram"
+    fi
+}
+
+# -------------------------------------------------------------
 # Herramientas fuera de pacman
 # -------------------------------------------------------------
 do_tools() {
@@ -1070,12 +1520,13 @@ should_run() {
         return
     fi
     case "$key" in
-        links|overrides|host) return 0 ;;
+        links|overrides|host|dotagents) return 0 ;;
         native|aur|flatpak) ((DO_PACKAGES)) ;;
         tools) ((DO_TOOLS)) ;;
         system) ((DO_SYSTEM)) ;;
         nvim) ((DO_NVIM)) ;;
         voxtype) ((DO_VOXTYPE)) ;;
+        agent) ((DO_AGENT)) ;;
         *) return 1 ;;
     esac
 }
@@ -1085,13 +1536,13 @@ validate_only() {
     ONLY="${ONLY// /}" # tolera "links, overrides"
     # Alias cómodo: packages = native,aur,flatpak
     ONLY="${ONLY//packages/native,aur,flatpak}"
-    local key valid=",links,overrides,host,native,aur,flatpak,tools,system,nvim,voxtype,"
+    local key valid=",links,overrides,host,dotagents,native,aur,flatpak,tools,system,nvim,voxtype,agent,"
     local IFS=,
     for key in $ONLY; do
         [[ -z $key ]] && continue
         if [[ $valid != *",$key,"* ]]; then
             fail "categoría desconocida en --only: $key" \
-                "Válidas: links, overrides, host, native, aur, flatpak, tools, system, nvim, voxtype (o packages)"
+                "Válidas: links, overrides, host, dotagents, native, aur, flatpak, tools, system, nvim, voxtype, agent (o packages)"
             return 1
         fi
     done
@@ -1109,12 +1560,14 @@ main() {
     should_run links && do_links
     should_run overrides && do_overrides
     should_run host && do_host
+    should_run dotagents && do_dotagents
     should_run native && do_native
     should_run aur && do_aur
     should_run flatpak && do_flatpak
     should_run tools && do_tools
     should_run system && do_system
     should_run voxtype && do_voxtype
+    should_run agent && do_agent
     should_run nvim && do_nvim
 
     summary

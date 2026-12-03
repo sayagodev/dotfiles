@@ -45,10 +45,12 @@ func defaultItems() []item {
 		{key: "links", title: "Configuración base", desc: "Symlinks: bash, hypr, tmux, fcitx5, kanata, wallpaper", selected: true},
 		{key: "overrides", title: "Overrides de ML4W", desc: "Ficheros sin hook: QML, hypridle, settings, mimeapps", selected: true},
 		{key: "host", title: "Perfil de hardware", desc: "Monitores de este equipo (hosts/<hostname>)", selected: true},
+		{key: "dotagents", title: "Reglas de agentes", desc: "Clona ~/.agents y enlaza AGENTS.md", selected: true},
 		{key: "native", title: "Paquetes oficiales", desc: "pacman --needed, incluidos los de hardware"},
 		{key: "aur", title: "Paquetes AUR", desc: "yay/paru --needed"},
 		{key: "flatpak", title: "Apps Flatpak", desc: "flatpak install"},
 		{key: "voxtype", title: "Voxtype (dictado)", desc: "Opcional: paquete, config, modelo y servicio"},
+		{key: "agent", title: "OpenCode remoto", desc: "Opcional: Telegram + MCP de Hyprland"},
 		{key: "tools", title: "Herramientas", desc: "oh-my-posh y nvm"},
 		{key: "system", title: "Servicios y grupos", desc: "systemd, grupos del usuario y unidades"},
 		{key: "nvim", title: "Neovim", desc: "clona git@github.com:sayagodev/nvim.git"},
@@ -56,7 +58,7 @@ func defaultItems() []item {
 }
 
 func recommended() map[string]bool {
-	return map[string]bool{"links": true, "overrides": true, "host": true}
+	return map[string]bool{"links": true, "overrides": true, "host": true, "dotagents": true}
 }
 
 // detectHost usa el mismo detector que install.sh/status.sh:

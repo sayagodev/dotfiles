@@ -61,6 +61,20 @@ else
 fi
 
 # -------------------------------------------------------------
+# .agents (reglas de agentes)
+# -------------------------------------------------------------
+if [[ -d $HOME/.agents/.git ]]; then
+    if [[ -L $HOME/.config/opencode/AGENTS.md ]] &&
+       [[ "$(readlink -f -- "$HOME/.config/opencode/AGENTS.md")" == "$(readlink -f -- "$HOME/.agents/AGENTS.md")" ]]; then
+        printf 'dotagents|ok|repo y AGENTS.md enlazado\n'
+    else
+        printf 'dotagents|partial|repo sin enlazar AGENTS.md\n'
+    fi
+else
+    printf 'dotagents|pending|sin clonar\n'
+fi
+
+# -------------------------------------------------------------
 # paquetes oficiales (incluye los de hardware del host)
 # -------------------------------------------------------------
 if ! have pacman; then
@@ -197,6 +211,23 @@ else
     else
         printf 'voxtype|partial|config sin enlazar (modelo %s)\n' "$vox_model"
     fi
+fi
+
+# -------------------------------------------------------------
+# OpenCode remoto (opcional)
+# -------------------------------------------------------------
+if ! have hypr-agent || ! have hypr-agent-mcp; then
+    printf 'agent|na|opcional, CLI/MCP sin instalar\n'
+elif [[ ! -f $HOME/.config/opencode-telegram-bot/.env ]]; then
+    printf 'agent|partial|bot sin configurar\n'
+elif ! have jq; then
+    printf 'agent|partial|jq no disponible\n'
+elif ! jq -e '.mcp.servers.hypr' "$HOME/.config/opencode/opencode.json" >/dev/null 2>&1; then
+    printf 'agent|partial|MCP sin configurar en OpenCode\n'
+elif systemctl --user is-enabled --quiet opencode-telegram.service 2>/dev/null; then
+    printf 'agent|ok|CLI, MCP y bot configurados\n'
+else
+    printf 'agent|partial|bot sin servicio\n'
 fi
 
 # -------------------------------------------------------------
