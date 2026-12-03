@@ -93,6 +93,7 @@ TREE_OVERRIDES=(
     "ohmyposh/zen.toml"
     "kitty/kitty.conf"
     "quickshell/SidebarApp/SidebarWindow.qml"
+    "quickshell/StatusbarApp/PowerProfileModule.qml"
     "ml4w/settings/launcher"
     "ml4w/settings/statusbar"
     "ml4w/settings/wallpaper-app"

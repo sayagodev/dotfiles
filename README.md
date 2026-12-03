@@ -393,6 +393,12 @@ Regla al añadir algo nuevo:
 3. **¿Es un fichero de ML4W sin hook?** Copia en `overrides/` + blacklist.
    Es el último recurso: cada override hay que revisarlo cuando ML4W cambia.
 
+El override de `StatusbarApp/PowerProfileModule.qml` espera a que
+`power-profiles-daemon` esté activo antes de tocar el servicio `PowerProfiles`
+de Quickshell. Si el daemon arranca tarde (por ejemplo, por un
+`wait-online` que agota su timeout), Quickshell lo marcaría como no
+disponible y el selector de energía quedaría roto hasta reiniciar sesión.
+
 ## Qué hace exactamente `install.sh`
 
 ### Sin flags (siempre)
@@ -411,11 +417,12 @@ Regla al añadir algo nuevo:
    `.config/systemd/user/wayscriber.service` y los flags de Chromium/Edge/VS Code
    (`.config/chromium-flags.conf`, `.config/edge-flags.conf`,
    `.config/code-flags.conf`, `.config/electron-flags.conf`).
-3. Copia **17 overrides** a `~/.config` (ficheros de ML4W que no tienen hook):
+3. Copia **18 overrides** a `~/.config` (ficheros de ML4W que no tienen hook):
    `hypridle.conf`, keybindings, decorations, window, zen.toml, kitty.conf,
-   `SidebarWindow.qml`, `mimeapps.list` y las preferencias de escritorio
-   (`launcher`, `statusbar`, `wallpaper-app`, `browser.sh`, `filemanager`,
-   `terminal.sh`, `editor.sh`, `dock-disabled`, `waybar-disabled`).
+   `SidebarWindow.qml`, `PowerProfileModule.qml`, `mimeapps.list` y las
+   preferencias de escritorio (`launcher`, `statusbar`, `wallpaper-app`,
+   `browser.sh`, `filemanager`, `terminal.sh`, `editor.sh`, `dock-disabled`,
+   `waybar-disabled`).
 4. Copia `hosts/<hostname>/hypr/monitors.lua` si existe el perfil.
 5. Clona o actualiza `~/.agents` y enlaza `~/.config/opencode/AGENTS.md`.
 6. Añade las rutas necesarias al `blacklist` del instalador de ML4W y
