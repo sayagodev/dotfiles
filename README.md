@@ -63,7 +63,7 @@ necesita red la primera vez (Go + módulos); el binario queda cacheado.
 ml4w-dotfiles-installer
 
 # 3. Este repo (público, no necesita token para clonar)
-git clone git@github.com:sayagodev/dotfiles.git ~/dotfiles
+git clone https://github.com/sayagodev/dotfiles.git ~/dotfiles
 cd ~/dotfiles
 ./scripts/check.sh          # valida sintaxis antes de tocar nada
 ./install.sh --dry-run      # mira qué va a hacer
