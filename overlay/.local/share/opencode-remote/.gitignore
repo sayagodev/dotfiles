@@ -1,2 +1,6 @@
 node_modules/
 dist/
+
+# Resultados crudos generados por tests
+docs/*.json
+.screenshots/

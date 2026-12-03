@@ -19,6 +19,15 @@ else
   exit 1
 fi
 
+if command -v ling-ui-mcp >/dev/null 2>&1; then
+  UI_CMD='["ling-ui-mcp"]'
+elif [[ -f "$ROOT/dist/ui-mcp.js" ]]; then
+  UI_CMD="$(jq -n --arg path "$ROOT/dist/ui-mcp.js" '["node", $path]')"
+else
+  echo "Falta ling-ui-mcp en PATH o $ROOT/dist/ui-mcp.js" >&2
+  exit 1
+fi
+
 if ! command -v playwright-mcp >/dev/null 2>&1; then
   echo "Falta playwright-mcp. Instala @playwright/mcp." >&2
   exit 1
@@ -43,7 +52,7 @@ fi
 TMP="$(mktemp)"
 trap 'rm -f "$TMP"' EXIT
 
-jq --argjson hypr "$HYPR_CMD" '
+jq --argjson hypr "$HYPR_CMD" --argjson ui "$UI_CMD" '
   .mcp = (.mcp // {}) |
   .mcp.servers = (.mcp.servers // {}) |
   (if .mcp.paper then
@@ -53,6 +62,12 @@ jq --argjson hypr "$HYPR_CMD" '
   .mcp.servers.hypr = {
     type: "local",
     command: $hypr,
+    protocol: "legacy",
+    codemode: false
+  } |
+  .mcp.servers.ui = {
+    type: "local",
+    command: $ui,
     protocol: "legacy",
     codemode: false
   } |
@@ -77,6 +92,20 @@ jq --argjson hypr "$HYPR_CMD" '
     "playwright_browser_navigate_back",
     "playwright_browser_find"
   ] | index($a) | not))) + [
+    { action: "ui_inspect_ui", resource: "*", effect: "allow" },
+    { action: "ui_find_ui_element", resource: "*", effect: "allow" },
+    { action: "ui_get_element_state", resource: "*", effect: "allow" },
+    { action: "ui_get_active_window", resource: "*", effect: "allow" },
+    { action: "ui_get_ui_changes", resource: "*", effect: "allow" },
+    { action: "ui_click_ui_element", resource: "*", effect: "allow" },
+    { action: "ui_type_into_element", resource: "*", effect: "allow" },
+    { action: "ui_select_ui_element", resource: "*", effect: "allow" },
+    { action: "ui_scroll_ui_element", resource: "*", effect: "allow" },
+    { action: "ui_execute_ui_actions", resource: "*", effect: "allow" },
+    { action: "ui_navigate_web", resource: "*", effect: "allow" },
+    { action: "ui_capture_screenshot", resource: "*", effect: "allow" },
+    { action: "ui_inspect_visual_region", resource: "*", effect: "allow" },
+    { action: "ui_ui_doctor", resource: "*", effect: "allow" },
     { action: "playwright_browser_run_code_unsafe", resource: "*", effect: "deny" },
     { action: "playwright_browser_evaluate", resource: "*", effect: "deny" },
     { action: "playwright_browser_file_upload", resource: "*", effect: "deny" },

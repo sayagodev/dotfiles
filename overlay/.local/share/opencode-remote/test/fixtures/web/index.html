@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Ling Form</title>
+</head>
+<body>
+  <h1>Formulario Ling</h1>
+  <p>Página de pruebas controlada. No usa datos reales.</p>
+  <form id="form">
+    <p>
+      <label for="name">Nombre</label>
+      <input id="name" name="name" autocomplete="off">
+    </p>
+    <p>
+      <label for="country">Pais</label>
+      <select id="country" name="country">
+        <option value="es">Spain</option>
+        <option value="mx">Mexico</option>
+        <option value="ar">Argentina</option>
+      </select>
+    </p>
+    <p>
+      <label><input type="checkbox" id="terms" name="terms"> Acepto los terminos</label>
+    </p>
+    <p><button type="submit" id="continue">Continuar</button></p>
+  </form>
+  <p id="status" role="status">Sin enviar</p>
+  <p><a id="second" href="/second.html">Ir a la segunda página</a></p>
+  <p><a id="popup" href="/second.html" target="_blank" rel="noopener">Abrir en pestaña nueva</a></p>
+  <p><button id="delayed" type="button">Mostrar mensaje</button></p>
+  <p id="delayed-msg" role="status">Mensaje tardío</p>
+  <p><button id="disappear" type="button">Desaparecer</button></p>
+  <p><a id="scroll-link" href="/scroll.html">Ir a la página larga</a></p>
+  <script>
+    const form = document.getElementById('form');
+    const status = document.getElementById('status');
+    const delayed = document.getElementById('delayed-msg');
+    delayed.style.display = 'none';
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const name = document.getElementById('name').value;
+      const country = document.getElementById('country').selectedOptions[0]?.textContent || '';
+      const terms = document.getElementById('terms').checked;
+      status.textContent = 'OK ' + name + ' ' + country + ' ' + terms;
+    });
+    document.getElementById('delayed').addEventListener('click', () => {
+      delayed.style.display = 'none';
+      setTimeout(() => { delayed.style.display = 'block'; }, 350);
+    });
+    document.getElementById('disappear').addEventListener('click', (event) => {
+      event.currentTarget.remove();
+    });
+  </script>
+</body>
+</html>

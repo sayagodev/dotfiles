@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><title>Ling Long Page</title></head>
+<body>
+  <h1>Página larga</h1>
+  <div id="list"></div>
+  <p><button id="final" type="button">Final</button></p>
+  <p id="final-status" role="status">Sin pulsar</p>
+  <script>
+    const list = document.getElementById('list');
+    for (let i = 1; i <= 80; i += 1) {
+      const p = document.createElement('p');
+      p.textContent = 'Elemento ' + i;
+      list.appendChild(p);
+    }
+    document.getElementById('final').addEventListener('click', () => {
+      document.getElementById('final-status').textContent = 'Final pulsado';
+    });
+  </script>
+</body>
+</html>

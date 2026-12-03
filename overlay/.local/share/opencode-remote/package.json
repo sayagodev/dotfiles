@@ -1,20 +1,27 @@
 {
   "name": "opencode-remote",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Control remoto de OpenCode sobre Hyprland",
   "bin": {
     "hypr-agent": "./dist/cli.js",
-    "hypr-agent-mcp": "./dist/mcp.js"
+    "hypr-agent-mcp": "./dist/mcp.js",
+    "ling-ui-mcp": "./dist/ui-mcp.js"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/copy-ui-assets.mjs",
     "clean": "rm -rf dist",
-    "test:e2e": "bash test/e2e.sh"
+    "test:e2e": "bash test/e2e.sh",
+    "test:ui": "node test/ui-e2e.mjs",
+    "test:baseline": "node test/baseline.mjs",
+    "test:stress": "node test/ui-stress.mjs",
+    "test:locators": "node test/playwright-locators.mjs",
+    "test:coverage": "node test/app-coverage.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "playwright-core": "^1.65.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

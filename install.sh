@@ -1015,7 +1015,7 @@ do_agent() {
         else
             info "[dry-run] cd $dst && npm install --no-audit --no-fund"
         fi
-        info "[dry-run] cd $dst && ./node_modules/.bin/tsc -p tsconfig.json"
+        info "[dry-run] cd $dst && $pkg run build"
     else
         local install_ok=0
         if [[ $pkg == pnpm ]]; then
@@ -1030,18 +1030,18 @@ do_agent() {
                 "Revisa $LOG_FILE y ejecuta: cd $dst && $pkg install"
             return
         fi
-        if (cd "$dst" && ./node_modules/.bin/tsc -p tsconfig.json >>"$LOG_FILE" 2>&1); then
-            ok "hypr-agent compilado"
+        if (cd "$dst" && "$pkg" run build >>"$LOG_FILE" 2>&1); then
+            ok "Ling compilado"
         else
-            fail "no se pudo compilar hypr-agent" \
-                "Revisa $LOG_FILE y ejecuta: cd $dst && ./node_modules/.bin/tsc -p tsconfig.json"
+            fail "no se pudo compilar Ling" \
+                "Revisa $LOG_FILE y ejecuta: cd $dst && $pkg run build"
             return
         fi
     fi
 
     local bin_dir="$REAL_HOME/.local/bin"
     if ((DRY_RUN)); then
-        info "[dry-run] crear $bin_dir/hypr-agent y $bin_dir/hypr-agent-mcp"
+        info "[dry-run] crear $bin_dir/hypr-agent, $bin_dir/hypr-agent-mcp y $bin_dir/ling-ui-mcp"
     else
         mkdir -p "$bin_dir" 2>>"$LOG_FILE" || {
             fail "no se pudo crear $bin_dir" "Comprueba permisos de $REAL_HOME/.local"
@@ -1055,7 +1055,11 @@ EOF
 #!/usr/bin/env bash
 exec node "$dst/dist/mcp.js" "\$@"
 EOF
-        chmod 755 "$bin_dir/hypr-agent" "$bin_dir/hypr-agent-mcp" 2>>"$LOG_FILE"
+        cat > "$bin_dir/ling-ui-mcp" <<EOF
+#!/usr/bin/env bash
+exec node "$dst/dist/ui-mcp.js" "\$@"
+EOF
+        chmod 755 "$bin_dir/hypr-agent" "$bin_dir/hypr-agent-mcp" "$bin_dir/ling-ui-mcp" 2>>"$LOG_FILE"
         if install -Dm755 "$dst/scripts/playwright-mcp-profile" \
             "$bin_dir/playwright-mcp-profile" 2>>"$LOG_FILE"; then
             ok "envoltorio playwright-mcp-profile"
@@ -1063,7 +1067,7 @@ EOF
             fail "no se pudo instalar playwright-mcp-profile" \
                 "Revisa $dst/scripts/playwright-mcp-profile"
         fi
-        ok "envoltorios hypr-agent y hypr-agent-mcp"
+        ok "envoltorios hypr-agent, hypr-agent-mcp y ling-ui-mcp"
     fi
 
     if ! have wayland-mcp; then
@@ -1149,7 +1153,7 @@ EOF
         info "[dry-run] bash $dst/scripts/configure-opencode.sh"
     elif run_logged "configurando MCPs en OpenCode" \
         bash "$dst/scripts/configure-opencode.sh"; then
-        ok "MCPs hypr, wayland y playwright configurados en OpenCode"
+        ok "MCPs hypr, ui, wayland y playwright configurados en OpenCode"
     else
         fail "no se pudieron configurar los MCPs" \
             "Ejecuta: bash $dst/scripts/configure-opencode.sh"
