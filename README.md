@@ -294,6 +294,9 @@ Rendimiento:
   `screenshot` da timeout de screencopy, usa `hypr_screenshot` o el árbol;
   no reintenta capturas en bucle. Para webs complejas, Playwright es la vía
   principal: el escaneo global de AT-SPI se corta a 500 nodos/5 s.
+- Si `a11y_find` devuelve 0 con `scanned_nodes=500` y hay navegadores
+  abiertos, usa `a11y_tree` con `max_nodes` 1000-2000 y busca el nodo en el
+  árbol; `a11y_find` no pasa de 500.
 - Para menos razonamiento en DeepSeek, cambia la variante a `low` con
   `/models` en Telegram.
 - `/bypass` alterna las aprobaciones de Hyprland; por defecto quedan en
