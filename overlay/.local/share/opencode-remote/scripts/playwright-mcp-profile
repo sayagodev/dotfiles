@@ -13,6 +13,20 @@
 #   PLAYWRIGHT_HEADED=1 playwright-mcp-profile
 set -euo pipefail
 
+# El servicio de OpenCode se lanza desde Hyprland sin el PATH interactivo,
+# donde nvm no está cargado. Resuelve playwright-mcp desde nvm si hace falta.
+if ! command -v playwright-mcp >/dev/null 2>&1; then
+    nvm_root="${NVM_DIR:-$HOME/.nvm}/versions/node"
+    if [[ -d $nvm_root ]]; then
+        while IFS= read -r node_dir; do
+            if [[ -x "$node_dir/bin/playwright-mcp" ]]; then
+                PATH="$node_dir/bin:$PATH"
+                break
+            fi
+        done < <(printf '%s\n' "$nvm_root"/* | sort -Vr)
+    fi
+fi
+
 profile="${OPENCODE_PLAYWRIGHT_PROFILE:-}"
 
 if [[ -z $profile ]]; then
