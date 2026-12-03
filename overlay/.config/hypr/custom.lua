@@ -35,7 +35,11 @@ hl.bind(mainMod .. " + j", hl.dsp.focus({ direction = "down" }), { description =
 
 hl.bind(mainMod .. " + SHIFT + B", hl.dsp.exec_cmd("wayscriber -a"), { description = "Activate Wayscriber" })
 hl.bind(mainMod .. " + U", hl.dsp.exec_cmd(HOME .. "/.config/tmux/menu.sh"), { description = "Tmux command menu" })
-hl.bind(mainMod .. " + SHIFT + U", hl.dsp.exec_cmd(HOME .. "/.config/hypr/scripts/skills-menu.sh"), { description = "Skills menu (opencode)" })
+hl.bind(
+	mainMod .. " + SHIFT + U",
+	hl.dsp.exec_cmd(HOME .. "/.config/hypr/scripts/skills-menu.sh"),
+	{ description = "Skills menu (opencode)" }
+)
 -- -----------------------------------------------------
 -- VOX TYPE (dictado por voz)
 -- Cambia "KP_Enter" por la tecla que quieras:
@@ -45,7 +49,8 @@ hl.bind(mainMod .. " + SHIFT + U", hl.dsp.exec_cmd(HOME .. "/.config/hypr/script
 -- El resto de ajustes está en ~/.config/voxtype/config.toml
 -- (modelo por máquina en hosts/<id>/voxtype/config.toml).
 -- -----------------------------------------------------
-local voxtypeKey = "KP_Enter"
+-- local voxtypeKey = "KP_Enter"
+local voxtypeKey = "KP_Delete"
 hl.bind(voxtypeKey, hl.dsp.exec_cmd("voxtype record toggle"), { description = "Voxtype toggle (start/stop)" })
 
 -- Fcitx5 en Wayland (Hyprland con text-input): NO poner GTK_IM_MODULE ni QT_IM_MODULE,
