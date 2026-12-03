@@ -115,7 +115,12 @@ export PATH="$BUN_INSTALL/bin:$PATH"
 export PATH="$HOME/.opencode/bin:$PATH"
 export PATH="$HOME/.local/bin:$PATH"
 
-bind -x '"\C-o": lfcd'
+# `bind -x` solo existe en shells interactivos. Sin esta guarda, un
+# `bash -lc` no interactivo (builds, tests, comandos de terceros) imprime
+# "bind: warning: line editing not enabled" en stderr y contamina su salida.
+if [[ $- == *i* ]]; then
+    bind -x '"\C-o": lfcd'
+fi
 
 lfcd () {
   local tmp

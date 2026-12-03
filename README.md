@@ -98,7 +98,9 @@ La categoría hace:
 
 1. Enlaza `hosts/<perfil>/voxtype/config.toml` a
    `~/.config/voxtype/config.toml` (con backup del original).
-2. Instala `voxtype` desde AUR si falta (con `yay` o `paru`).
+2. Instala `voxtype-bin` desde AUR si falta (con `yay` o `paru`). Se usa el
+   paquete de binarios precompilados: el paquete `voxtype` compila desde
+   fuente y su `cargo test` falla por el aviso de `bind` del bashrc.
 3. Instala `wtype`, `wl-clipboard` y `playerctl` si faltan.
 4. Descarga el modelo declarado en `[whisper] model` de ese config.
 5. Habilita y reinicia `voxtype.service`.
@@ -142,8 +144,8 @@ Para una laptop sin GPU dedicada:
 - **`medium`** (1.5 GB, ~5 GB de VRAM) no es para iGPU;
   **`large-v3-turbo`** solo con GPU dedicada.
 - **Parakeet** (`parakeet-tdt-0.6b-v3-int8`, 670 MB) es más rápido y trae
-  puntuación, pero necesita el binario ONNX; el paquete `voxtype` de AUR
-  solo trae Whisper/Vulkan. Es una mejora opcional, no el default.
+  puntuación, pero necesita el binario ONNX; el paquete `voxtype-bin` de AUR
+  solo trae Whisper/Vulkan por defecto. Es una mejora opcional, no el default.
 
 Comprueba qué está usando:
 

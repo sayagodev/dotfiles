@@ -635,24 +635,27 @@ do_voxtype() {
     # 1. Config del host → ~/.config/voxtype/config.toml (symlink).
     link_path ".config/voxtype/config.toml" "$src"
 
-    # 2. Paquete AUR
+    # 2. Paquete AUR (voxtype-bin: binarios precompilados).
+    # El paquete `voxtype` compila desde fuente y su `cargo test` falla
+    # porque este bashrc imprime el aviso de `bind` en comandos no
+    # interactivos; además tarda 20+ minutos. `voxtype-bin` lo evita.
     if ! have voxtype; then
         local helper=""
         have yay && helper=yay
         [[ -z $helper ]] && have paru && helper=paru
         if [[ -z $helper ]]; then
             fail "voxtype no está instalado y no hay helper de AUR" \
-                "Instala yay/paru y repite, o: yay -S voxtype"
+                "Instala yay/paru y repite, o: yay -S voxtype-bin"
             return
         fi
         if ((DRY_RUN)); then
-            info "[dry-run] $helper -S --needed voxtype"
-        elif run_logged "instalando voxtype desde AUR" \
-            "$helper" -S --needed --noconfirm voxtype; then
+            info "[dry-run] $helper -S --needed voxtype-bin"
+        elif run_logged "instalando voxtype-bin desde AUR" \
+            "$helper" -S --needed --noconfirm voxtype-bin; then
             ok "voxtype instalado"
         else
             fail "no se pudo instalar voxtype" \
-                "Revisa el log: $LOG_FILE  ·  o instálalo a mano: $helper -S voxtype"
+                "Revisa el log: $LOG_FILE  ·  o instálalo a mano: $helper -S voxtype-bin"
             return
         fi
     else

@@ -76,7 +76,7 @@ if command -v pacman >/dev/null 2>&1; then
     fi
     # voxtype es opcional y lo instala `install.sh --voxtype`; si está
     # instalado, no debe colarse en la lista general de AUR.
-    pacman -Qqem | grep -vxE 'voxtype|voxtype-debug' | sort | write_file packages/aur.txt
+    pacman -Qqem | grep -vxE 'voxtype|voxtype-debug|voxtype-bin|voxtype-bin-debug' | sort | write_file packages/aur.txt
 else
     say "  ${Y}!${N} pacman no disponible; se omite"
 fi
