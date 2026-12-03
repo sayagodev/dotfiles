@@ -102,8 +102,11 @@ La categoría hace:
    paquete de binarios precompilados: el paquete `voxtype` compila desde
    fuente y su `cargo test` falla por el aviso de `bind` del bashrc.
 3. Instala `wtype`, `wl-clipboard` y `playerctl` si faltan.
-4. Descarga el modelo declarado en `[whisper] model` de ese config.
-5. Habilita y reinicia `voxtype.service`.
+4. Descarga el modelo del motor activo: `[gguf] model` (Qwen3-ASR) en
+   laptop y `[whisper] model` (`medium`) en dev.
+5. Detecta la GPU, instala el driver Vulkan si falta (`vulkan-intel` o
+   `vulkan-radeon`) y ejecuta `sudo voxtype setup gpu --enable`.
+6. Habilita y reinicia `voxtype.service`.
 
 `voxtype` no está en `packages/aur.txt` ni `voxtype.service` en
 `system/user-units.txt`: esta categoría es la única que los toca, así que
@@ -128,24 +131,27 @@ pon ahí la tecla (`key = "SCROLLLOCK"`, `enabled = true`).
 ### Modelo por máquina
 
 Cada perfil tiene su propio `hosts/<perfil>/voxtype/config.toml`; el modelo
-es la línea `[whisper] model`:
+activo es `engine` y la línea `model` de esa sección (`[gguf]` o `[whisper]`):
 
 | Perfil | Modelo | Por qué |
 | --- | --- | --- |
 | `dev` (escritorio, GPU) | `medium` | Más precisión con Vulkan |
-| `laptop` (iGPU) | `small` | Multilingüe, 466 MB, cabe en iGPU/CPU |
+| `laptop` (iGPU) | Qwen3-ASR 0.6B (GGUF) | Multilingüe en/es, code-switching, 812 MB, Vulkan |
 
 Para una laptop sin GPU dedicada:
 
-- **`small`** es el equilibrio: español + inglés, ~3× tiempo real en CPU y
-  más rápido con Vulkan en iGPU Intel/AMD.
-- **`base`** (142 MB) o **`tiny`** (75 MB) si el portátil es viejo o va justo
-  de RAM.
+- **Qwen3-ASR 0.6B** (812 MB, GGUF + Vulkan) es el default de la laptop:
+  entiende español e inglés y mezcla ambos en la misma frase, con
+  puntuación y acentos. No inventa texto cuando hay silencio.
+- **`small`** de Whisper (466 MB) queda como fallback en `[whisper]` por si
+  Qwen falla o se quiere comparar.
+- **`base`** (142 MB) o **`tiny`** (75 MB) de Whisper si hace falta aún menos
+  peso.
 - **`medium`** (1.5 GB, ~5 GB de VRAM) no es para iGPU;
   **`large-v3-turbo`** solo con GPU dedicada.
 - **Parakeet** (`parakeet-tdt-0.6b-v3-int8`, 670 MB) es más rápido y trae
-  puntuación, pero necesita el binario ONNX; el paquete `voxtype-bin` de AUR
-  solo trae Whisper/Vulkan por defecto. Es una mejora opcional, no el default.
+  puntuación, pero es solo inglés; no sirve para mezclar español e inglés.
+  Requiere el binario ONNX.
 
 Comprueba qué está usando:
 

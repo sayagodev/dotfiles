@@ -5,18 +5,19 @@
 #
 # ── Tecla de dictado ──────────────────────────────────────────
 # En Hyprland se define en ~/.config/hypr/custom.lua:
-#   local voxtypeKey = "KP_Enter"
+#   local voxtypeKey = "KP_Delete"
 # Cámbiala allí (por ejemplo "F9" o "SUPER + F9") y recarga
 # Hyprland con SUPER + SHIFT + R.
 #
 # El bloque [hotkey] de abajo es el hotkey evdev propio de voxtype
 # y está desactivado porque usamos el binding del compositor.
 #
-# ── Modelo por máquina ────────────────────────────────────────
+# ── Motor por máquina ─────────────────────────────────────────
 # Este es el config de la laptop (hosts/laptop). El instalador lo
 # enlaza a ~/.config/voxtype/config.toml cuando el perfil es "laptop".
-# Modelo: "small" (multilingüe, 466 MB; iGPU Vulkan o CPU).
-# Si va lento: "base" (142 MB) o "tiny" (75 MB).
+# Motor activo: Qwen3-ASR 0.6B (multilingüe en/es, 812 MB) sobre
+# Vulkan en la iGPU Intel. Maneja mejor el code-switching y no
+# alucina con silencio. El bloque [whisper] queda como fallback.
 # El escritorio usa hosts/dev/voxtype/config.toml con "medium".
 # Cambia el modelo aquí y ejecuta: ./install.sh --only voxtype
 
@@ -26,6 +27,18 @@
 # ("idle", "recording", "transcribing") to this file whenever it changes.
 # Required for `voxtype record toggle` and `voxtype status` commands.
 state_file = "auto"
+
+# Motor de transcripción: GGUF (Qwen3-ASR). Ver [gguf] más abajo.
+engine = "gguf"
+
+[gguf]
+# Qwen3-ASR 0.6B: multilingüe (en/es y ~30 idiomas), puntuación y
+# acentos. Mejor que Whisper small mezclando español e inglés.
+model = "Qwen3-ASR-0.6B-Q8_0.gguf"
+architecture = "qwen3_asr"
+language = "auto"
+# "auto" usa Vulkan si está disponible y cae a CPU si no.
+gguf_backend = "auto"
 
 [hotkey]
 # Key to hold for push-to-talk
@@ -89,8 +102,8 @@ pause_media = true
 # large-v3-turbo is faster than large-v3 with minimal accuracy loss (recommended for GPU)
 # Or provide absolute path to a custom .bin model file
 #
-# "small" en la laptop (multilingüe, 466 MB; va bien en iGPU/CPU).
-# Si va lento: "base" (142 MB) o "tiny" (75 MB).
+# Fallback de Whisper en la laptop: el motor activo es Qwen3-ASR.
+# "small" es multilingüe (466 MB). Si va lento: "base" o "tiny".
 # El escritorio usa "medium" en hosts/dev/voxtype/config.toml.
 model = "small"
 
@@ -124,6 +137,9 @@ translate = false
 # Initial prompt to provide context for transcription
 # Use this to hint at terminology, proper nouns, or formatting conventions.
 # Example: "Technical discussion about Rust, TypeScript, and Kubernetes."
+# Para mezclar español e inglés con Whisper (fallback), un ejemplo
+# bilingüe ayuda a que no traduzca la otra mitad:
+# initial_prompt = "Voy a hacer deploy del feature, pero primero revisa la documentación en español."
 # initial_prompt = ""
 
 # --- Multi-model settings ---
