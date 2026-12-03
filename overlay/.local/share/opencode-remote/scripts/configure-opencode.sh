@@ -64,7 +64,7 @@ jq --argjson hypr "$HYPR_CMD" '
   } |
   .mcp.servers.wayland = {
     type: "local",
-    command: ["wayland-mcp", "--tools", "doctor,screenshot,get_app_state,move,click,mouse_button,key,type_text,release_all,batch"],
+    command: ["wayland-mcp", "--tools", "doctor,screenshot,get_app_state,move,click,mouse_button,key,type_text,release_all,batch,a11y_enable,a11y_tree,a11y_find,a11y_act"],
     protocol: "legacy",
     codemode: false
   } |

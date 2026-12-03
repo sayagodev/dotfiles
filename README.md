@@ -221,8 +221,8 @@ Qué instala:
 
 - `hypr-agent` y `hypr-agent-mcp` en `~/.local/bin`, compilados desde
   `overlay/.local/share/opencode-remote/`.
-- `wayland-mcp` con un MCP persistente de 10 herramientas para click,
-  teclado y capturas.
+- `wayland-mcp` con un MCP persistente de 14 herramientas para click,
+  teclado, capturas y árbol de accesibilidad AT-SPI.
 - El envoltorio `playwright-mcp-profile` en `~/.local/bin`, que elige un
   perfil persistente por proyecto.
 - `@playwright/mcp` global y el bot `@grinev/opencode-telegram-bot`.
@@ -286,8 +286,14 @@ Rendimiento:
   (`playwright-mcp-profile`) y cierra el navegador tras 5 minutos sin uso.
 - La interacción web usa el árbol de accesibilidad y referencias, no
   clics por píxeles; los screenshots se reservan para la prueba final.
-- El MCP de Wayland es persistente y expone solo 10 herramientas, en vez
-  de lanzar el CLI en cada clic.
+- El MCP de Wayland es persistente y expone 14 herramientas, incluidas
+  `a11y_enable`, `a11y_tree`, `a11y_find` y `a11y_act`, en vez de lanzar
+  el CLI en cada clic. Para escribir en un campo: `SetFocus` con
+  `a11y_act` y luego `wayland_type_text`.
+- Para apps nativas, el agente usa el árbol AT-SPI antes de capturas. Si
+  `screenshot` da timeout de screencopy, usa `hypr_screenshot` o el árbol;
+  no reintenta capturas en bucle. Para webs complejas, Playwright es la vía
+  principal: el escaneo global de AT-SPI se corta a 500 nodos/5 s.
 - Para menos razonamiento en DeepSeek, cambia la variante a `low` con
   `/models` en Telegram.
 - `/bypass` alterna las aprobaciones de Hyprland; por defecto quedan en
@@ -325,6 +331,11 @@ playwright-cli open --persistent \
   --profile ~/.local/share/opencode-remote/playwright-profiles/personal \
   https://vercel.com
 ```
+
+Chromium lleva `--force-renderer-accessibility` en
+`overlay/.config/chromium-flags.conf` para que el árbol AT-SPI exponga la
+página. Para webs complejas como YouTube o Slack, Playwright sigue siendo
+más rápido y acotado: el árbol global de AT-SPI se corta a 500 nodos/5 s.
 
 El código de desarrollo vive en `~/workspace/opencode-remote/`; la copia que
 instala dotfiles está en `overlay/.local/share/opencode-remote/`.
