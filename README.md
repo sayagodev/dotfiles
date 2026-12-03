@@ -253,6 +253,12 @@ systemctl --user start opencode-telegram
 El script escribe `~/.config/opencode-telegram-bot/.env` con permisos `0600`
 y lee la contraseña del servicio de OpenCode. No pegues el token en el repo.
 
+**Un bot/token por máquina.** Telegram solo permite un consumidor por token.
+Si usas el mismo bot en el escritorio y la laptop, el segundo recibe
+`409 Conflict` y ambos entran en un bucle de reinicios con mensajes
+“Bot iniciado”. Crea un bot distinto para la laptop (`@tu_bot_laptop`) y
+configura ese token solo en la laptop.
+
 Comandos útiles:
 
 ```bash

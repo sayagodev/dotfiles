@@ -50,6 +50,7 @@ fi
 
 umask 077
 cat > "$ENV_FILE" <<EOF
+# Un bot/token por máquina. Telegram solo permite un consumidor por token.
 BOT_LOCALE=es
 TELEGRAM_BOT_TOKEN=$TOKEN
 TELEGRAM_ALLOWED_USER_ID=$USER_ID
@@ -65,4 +66,5 @@ chmod 600 "$ENV_FILE"
 
 echo "Configuración escrita en $ENV_FILE (0600)"
 echo "Servicio OpenCode: $API_URL"
+echo "Aviso: usa un bot/token distinto por máquina. Telegram solo permite un consumidor por token; el segundo recibe 409 y entra en bucle."
 echo "Siguiente paso: opencode-telegram start --daemon"
