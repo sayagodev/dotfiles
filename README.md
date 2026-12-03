@@ -62,7 +62,7 @@ necesita red la primera vez (Go + módulos); el binario queda cacheado.
 # 2. ML4W (su instalador oficial)
 ml4w-dotfiles-installer
 
-# 3. Este repo
+# 3. Este repo (público, no necesita token para clonar)
 git clone git@github.com:sayagodev/dotfiles.git ~/dotfiles
 cd ~/dotfiles
 ./scripts/check.sh          # valida sintaxis antes de tocar nada
@@ -75,6 +75,12 @@ cd ~/dotfiles
 ./install.sh --voxtype      # dictado opcional: paquete, modelo y servicio
 # o todo de una: ./install.sh --all
 ```
+
+`dotfiles` es público. El repo `~/.agents` es privado: antes de ejecutar
+`./setup.sh` en una máquina nueva, configura una clave SSH para GitHub o
+ejecuta `gh auth login`. La categoría `dotagents` clona ese repo y enlaza
+`AGENTS.md`; sin esa autenticación, el resto se instala pero `dotagents`
+avisa y se omite.
 
 Neovim vive en su propio repo (no se duplica aquí). Si el clone por SSH
 falla: `NVIM_REPO=https://github.com/sayagodev/nvim.git ./install.sh --nvim`.

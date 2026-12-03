@@ -579,11 +579,14 @@ do_dotagents() {
         info "[dry-run] git clone $repo_ssh $dest"
     elif git clone "$repo_ssh" "$dest" >>"$LOG_FILE" 2>&1; then
         ok "~/.agents clonado"
+    elif have gh && gh auth status >/dev/null 2>&1 &&
+        gh repo clone sayagodev/.agents "$dest" >>"$LOG_FILE" 2>&1; then
+        ok "~/.agents clonado con gh"
     elif git clone "$repo_https" "$dest" >>"$LOG_FILE" 2>&1; then
         ok "~/.agents clonado (HTTPS)"
     else
         fail "no se pudo clonar ~/.agents" \
-            "Clónalo a mano: git clone $repo_ssh ~/.agents"
+            "Repo privado: configura una clave SSH o ejecuta 'gh auth login' y repite"
         return
     fi
 
