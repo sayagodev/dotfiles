@@ -4,16 +4,46 @@
 # =============================================================
 
 # Identidad de la máquina para elegir hosts/<id>/.
-# Prioridad: $DOTFILES_HOST > ~/.config/dotfiles/host > hostname.
-# Sirve para dos equipos con el mismo hostname (p. ej. ambos "dev").
+# Prioridad: $DOTFILES_HOST > perfil guardado válido > detección por
+# hardware (laptop/desktop) > hostname.
+# Sirve para dos equipos con el mismo hostname (p. ej. ambos "dev"):
+# si el perfil guardado es de la otra clase de máquina, se ignora.
 resolve_host() {
     if [[ -n ${DOTFILES_HOST:-} ]]; then
         printf '%s\n' "$DOTFILES_HOST"
         return
     fi
+
     local file="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/host"
+    local saved="" detected="" root
     if [[ -s $file ]]; then
-        head -n1 "$file" | tr -d '[:space:]'
+        saved="$(head -n1 "$file" | tr -d '[:space:]')"
+    fi
+
+    root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+    detected="$(bash "$root/scripts/detect-host.sh" 2>/dev/null || true)"
+
+    # Un "dev" guardado en una laptop (o un "laptop" en un escritorio)
+    # es un perfil obsoleto: manda el hardware, no el fichero.
+    if [[ -n $saved && -n $detected ]]; then
+        case "$saved:$detected" in
+            dev:laptop|laptop:dev)
+                printf '%s\n' "$detected"
+                return
+                ;;
+            *)
+                printf '%s\n' "$saved"
+                return
+                ;;
+        esac
+    fi
+
+    if [[ -n $detected ]]; then
+        printf '%s\n' "$detected"
+        return
+    fi
+    if [[ -n $saved ]]; then
+        printf '%s\n' "$saved"
         return
     fi
     cat /etc/hostname 2>/dev/null || uname -n

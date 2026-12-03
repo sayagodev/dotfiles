@@ -39,7 +39,11 @@ else
     B=""; G=""; Y=""; R=""; D=""; N=""
 fi
 
-HOST="${DOTFILES_HOST:-$(cat /etc/hostname 2>/dev/null || uname -n)}"
+# shellcheck source=lib/manifest.sh
+source "$ROOT/lib/manifest.sh"
+
+# Mismo perfil que install.sh/status.sh: hardware, no hostname.
+HOST="$(resolve_host)"
 say() { printf '%s\n' "$*"; }
 
 write_file() { # <ruta> <contenido por stdin>

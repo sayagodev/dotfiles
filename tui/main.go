@@ -59,10 +59,22 @@ func recommended() map[string]bool {
 	return map[string]bool{"links": true, "overrides": true, "host": true}
 }
 
-func hostname() string {
+// detectHost usa el mismo detector que install.sh/status.sh:
+// hardware (laptop/desktop) antes que hostname. Así una laptop no
+// arranca con el perfil de escritorio ni al revés.
+func detectHost(root string) string {
 	if h := os.Getenv("DOTFILES_HOST"); h != "" {
 		return h
 	}
+	if out, err := exec.Command("bash", filepath.Join(root, "scripts", "detect-host.sh")).Output(); err == nil {
+		if h := strings.TrimSpace(string(out)); h != "" {
+			return h
+		}
+	}
+	return savedHostname()
+}
+
+func savedHostname() string {
 	if home := os.Getenv("HOME"); home != "" {
 		if b, err := os.ReadFile(filepath.Join(home, ".config", "dotfiles", "host")); err == nil {
 			if h := strings.TrimSpace(string(b)); h != "" {
@@ -213,14 +225,21 @@ func newModel(root string) model {
 	h := help.New()
 	h.ShowAll = false
 	hosts := discoverHosts(root)
-	host := hostname()
+	host := detectHost(root)
+	msg := "perfil detectado: " + host
+	if out, err := exec.Command("bash", filepath.Join(root, "scripts", "detect-host.sh"), "--monitors").Output(); err == nil {
+		if monitors := strings.Fields(string(out)); len(monitors) > 0 {
+			msg += " · monitores: " + strings.Join(monitors, ", ")
+		}
+	}
 	return model{
-		root:   root,
-		items:  defaultItems(),
-		help:   h,
-		keys:   newKeys(),
-		hostID: host,
-		hosts:  hosts,
+		root:    root,
+		items:   defaultItems(),
+		help:    h,
+		keys:    newKeys(),
+		hostID:  host,
+		hosts:   hosts,
+		message: msg,
 	}
 }
 
