@@ -19,9 +19,15 @@ oficiales, AUR, flatpak, voxtype, herramientas, servicios y Neovim. Tiene toggle
 Teclas: `espacio` marca · `p` paquetes · `h` perfil de máquina · `a` todo ·
 `n` nada · `r` recomendado · `d` dry-run · `enter` aplica · `?` ayuda.
 
-- **`h` perfil de máquina**: cicla por `hosts/` y “sin perfil”. El elegido
-  se guarda en `~/.config/dotfiles/host` al aplicar, así dos equipos con el
-  mismo hostname (`dev`) no comparten monitores ni paquetes de hardware.
+- **`h` perfil de máquina**: al arrancar se detecta solo por hardware:
+  laptop si hay batería, tapa o chasis de portátil; escritorio si no. El
+  perfil elegido se guarda en `~/.config/dotfiles/host`, pero si es de la
+  otra clase de máquina se ignora: una laptop no arranca como `dev` aunque
+  el hostname sea el mismo. `h` permite cambiarlo para esa pasada.
+- **Seguridad de monitores**: antes de copiar `monitors.lua` se comprueba
+  que sus salidas (`eDP-1`, `HDMI-A-1`…) estén conectadas. Si no coincide
+  ninguna, se omite para no dejar la pantalla rota. Para forzarlo:
+  `DOTFILES_FORCE_HOST=1 ./install.sh --only host`.
 - **`p` paquetes**: `gum filter` con todos los paquetes. `tab` marca,
   `enter` confirma. Sustituye las listas completas y activa solo las
   categorías con paquetes elegidos. Para instalar únicamente `blesh-git`:
@@ -480,9 +486,12 @@ actualiza `.upstream/`.
 - **Base real: ML4W 2.15.** `~/.config/ml4w/version.json` decía 2.12.3, pero
   el árbol instalado corresponde a 2.15 (comprobado por hashes). Por eso el
   drift se ancla a `overrides/BASE_VERSION`, no a `version.json`.
-- **Perfil por máquina**: `~/.config/dotfiles/host` manda sobre el
-  hostname. Dos equipos llamados `dev` pueden usar `hosts/dev` y
-  `hosts/laptop` sin pisarse monitores ni paquetes de hardware.
+- **Perfil por máquina**: `scripts/detect-host.sh` mira chasis, batería y
+  tapa para elegir `laptop` o `dev`; el hostname ya no decide. Un perfil
+  guardado de la otra clase se ignora, y `DOTFILES_HOST=...` sigue siendo
+  el override explícito. Dos equipos llamados `dev` pueden usar
+  `hosts/dev` y `hosts/laptop` sin pisarse monitores ni paquetes de
+  hardware.
 - **Teclado US internacional** (`us` + `intl` + `lv3:lalt_switch`) vive en
   `custom.lua`, no en `input.lua`, para sobrevivir a los updates.
 - **HDR automático desactivado** (`render:cm_auto_hdr = 0`): en DP-3 el

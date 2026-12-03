@@ -455,6 +455,23 @@ do_overrides() {
     done
 }
 
+# Salidas DRM conectadas ahora mismo (eDP-1, HDMI-A-1, DP-1…).
+connected_monitor_outputs() {
+    local f out
+    for f in /sys/class/drm/card*-*/status; do
+        [[ -r $f ]] || continue
+        [[ "$(cat "$f" 2>/dev/null)" == connected ]] || continue
+        out="${f#*/card*-}"
+        out="${out%/status}"
+        printf '%s\n' "$out"
+    done | sort -u
+}
+
+# Salidas que declara un monitors.lua (output = "…").
+monitor_profile_outputs() {
+    sed -n 's/.*output[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | sort -u
+}
+
 # -------------------------------------------------------------
 # Host: monitores y paquetes de hardware
 # -------------------------------------------------------------
@@ -467,13 +484,43 @@ do_host() {
         return
     fi
 
-    local rel
+    local rel src dst profile_outputs connected_outputs out overlap missing
     for rel in "${HOST_FILES[@]}"; do
         if [[ ! -e "$dir/$rel" ]]; then
             warn "falta hosts/$HOST/$rel; se omite"
             continue
         fi
-        local src="$dir/$rel" dst="$REAL_HOME/.config/$rel"
+        src="$dir/$rel"
+        dst="$REAL_HOME/.config/$rel"
+
+        # Seguridad: no aplicar un monitors.lua cuyas salidas no existen.
+        # Es lo que rompía la laptop al aplicar el perfil de escritorio.
+        if [[ $rel == hypr/monitors.lua ]]; then
+            profile_outputs="$(monitor_profile_outputs "$src")"
+            connected_outputs="$(connected_monitor_outputs)"
+            if [[ -n $profile_outputs ]]; then
+                overlap=0
+                missing=""
+                while IFS= read -r out; do
+                    [[ -z $out ]] && continue
+                    if grep -qxF -- "$out" <<<"$connected_outputs"; then
+                        overlap=1
+                    else
+                        missing+="${missing:+ }$out"
+                    fi
+                done <<<"$profile_outputs"
+                if ((!overlap)) && [[ ${DOTFILES_FORCE_HOST:-0} != 1 ]]; then
+                    warn "el perfil $HOST define monitores no conectados: $(echo $profile_outputs)"
+                    warn "conectados: ${connected_outputs:-ninguno}; se omite .config/$rel para no romper la pantalla"
+                    warn "fuerza con: DOTFILES_FORCE_HOST=1 ./install.sh --only host"
+                    continue
+                fi
+                if [[ -n $missing ]]; then
+                    warn "faltan monitores del perfil $HOST: $missing; se aplica igual"
+                fi
+            fi
+        fi
+
         if [[ -f $dst ]] && cmp -s "$src" "$dst"; then
             ok ".config/$rel (sin cambios)"
             continue
