@@ -49,8 +49,8 @@ hl.bind(
 -- El resto de ajustes está en ~/.config/voxtype/config.toml
 -- (modelo por máquina en hosts/<id>/voxtype/config.toml).
 -- -----------------------------------------------------
--- local voxtypeKey = "KP_Enter"
-local voxtypeKey = "KP_Delete"
+local voxtypeKey = "KP_Enter"
+-- local voxtypeKey = "KP_Delete"
 hl.bind(voxtypeKey, hl.dsp.exec_cmd("voxtype record toggle"), { description = "Voxtype toggle (start/stop)" })
 
 -- Fcitx5 en Wayland (Hyprland con text-input): NO poner GTK_IM_MODULE ni QT_IM_MODULE,
