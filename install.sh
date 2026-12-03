@@ -156,6 +156,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# ¿La GPU ya está activa en voxtype? Si no, habrá que validar sudo
+# para ejecutar `voxtype setup gpu --enable`.
+voxtype_gpu_active() {
+    have voxtype && voxtype info accel 2>/dev/null | grep -q 'State:[[:space:]]*gpu'
+}
+
 # ¿Esta pasada va a necesitar sudo?
 needs_sudo() {
     local list=",${ONLY// /},"
@@ -168,8 +174,9 @@ needs_sudo() {
         ((DO_PACKAGES || DO_SYSTEM)) && return 0
         ((DO_VOXTYPE)) || return 1
     fi
-    # voxtype solo pide sudo si falta el paquete o una dependencia.
-    ! have voxtype || ! have wtype || ! have wl-copy || ! have playerctl
+    # voxtype pide sudo si falta el paquete, una dependencia o la GPU.
+    ! have voxtype || ! have wtype || ! have wl-copy || ! have playerctl ||
+        ! voxtype_gpu_active
 }
 
 # Pide la contraseña al principio y mantiene vivo el timestamp para que
@@ -616,6 +623,45 @@ voxtype_model_installed() {
     [[ -e "$dir/ggml-$model.bin" || -e "$dir/$model" || -d "$dir/$model" ]]
 }
 
+# Lee una clave de una sección TOML concreta (p. ej. [gguf] model).
+voxtype_cfg_get() {
+    local file="$1" section="$2" key="$3"
+    awk -v section="$section" -v key="$key" '
+        /^[[:space:]]*\[/ {
+            name=$0
+            gsub(/^[[:space:]]*\[/, "", name)
+            gsub(/\][[:space:]]*$/, "", name)
+            in_section=(name == section)
+            next
+        }
+        in_section && $0 ~ ("^[[:space:]]*" key "[[:space:]]*=") {
+            value=$0
+            sub(/^[^=]*=[[:space:]]*/, "", value)
+            sub(/[[:space:]]*#.*$/, "", value)
+            gsub(/^"|"$/, "", value)
+            print value
+            exit
+        }
+    ' "$file"
+}
+
+# Lee una clave del nivel superior (antes de la primera sección),
+# como engine = "gguf".
+voxtype_cfg_top() {
+    local file="$1" key="$2"
+    awk -v key="$key" '
+        /^[[:space:]]*\[/ { exit }
+        $0 ~ ("^[[:space:]]*" key "[[:space:]]*=") {
+            value=$0
+            sub(/^[^=]*=[[:space:]]*/, "", value)
+            sub(/[[:space:]]*#.*$/, "", value)
+            gsub(/^"|"$/, "", value)
+            print value
+            exit
+        }
+    ' "$file"
+}
+
 do_voxtype() {
     step "Voxtype (dictado por voz, opcional)"
 
@@ -628,8 +674,13 @@ do_voxtype() {
         return
     fi
 
-    local model
-    model="$(sed -n 's/^[[:space:]]*model[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$src" | head -n1)"
+    # Motor y modelo según el perfil: [gguf] Qwen en laptop o
+    # [whisper] medium en dev, sin depender del orden del TOML.
+    local engine model
+    engine="$(voxtype_cfg_top "$src" engine)"
+    engine="${engine:-whisper}"
+    model="$(voxtype_cfg_get "$src" "$engine" model)"
+    [[ -n $model ]] || model="$(voxtype_cfg_get "$src" whisper model)"
     [[ -n $model ]] || model="small"
 
     # 1. Config del host → ~/.config/voxtype/config.toml (symlink).
@@ -680,7 +731,8 @@ do_voxtype() {
         ok "dependencias de salida (wtype, wl-clipboard, playerctl)"
     fi
 
-    # 4. Modelo de Whisper declarado en el config del host
+    # 4. Modelo del motor activo (Qwen3-ASR en laptop, medium en dev)
+    info "motor $engine · modelo $model"
     if ((DRY_RUN)); then
         info "[dry-run] voxtype setup --download --model $model"
     elif voxtype_model_installed "$model"; then
@@ -693,7 +745,47 @@ do_voxtype() {
             "Pruébalo a mano: voxtype setup --download --model $model"
     fi
 
-    # 5. Servicio de usuario
+    # 5. GPU: driver Vulkan y wrapper de voxtype
+    local gpu_vendor="" driver="" v id
+    for v in /sys/class/drm/card*/device/vendor; do
+        [[ -r $v ]] || continue
+        read -r id <"$v"
+        case "$id" in
+            0x8086) gpu_vendor=intel; break ;;
+            0x1002) gpu_vendor=amd; break ;;
+            0x10de) gpu_vendor=nvidia; break ;;
+        esac
+    done
+    case "$gpu_vendor" in
+        intel) driver="vulkan-intel" ;;
+        amd) driver="vulkan-radeon" ;;
+    esac
+    if [[ -n $driver ]] && ! pacman -Qq "$driver" >/dev/null 2>&1; then
+        if ((DRY_RUN)); then
+            info "[dry-run] sudo pacman -S --needed $driver"
+        elif run_logged "instalando driver Vulkan ($driver)" \
+            sudo pacman -S --needed --noconfirm "$driver"; then
+            ok "driver Vulkan instalado ($driver)"
+        else
+            warn "no se pudo instalar $driver; voxtype usará CPU"
+        fi
+    fi
+    if voxtype_gpu_active; then
+        ok "voxtype ya usa GPU (Vulkan)"
+    elif ls /usr/share/vulkan/icd.d/*.json >/dev/null 2>&1; then
+        if ((DRY_RUN)); then
+            info "[dry-run] sudo voxtype setup gpu --enable"
+        elif run_logged "activando GPU (Vulkan) para voxtype" \
+            sudo voxtype setup gpu --enable; then
+            ok "voxtype usando GPU (Vulkan)"
+        else
+            warn "no se pudo activar GPU; revisa: sudo voxtype setup gpu --enable"
+        fi
+    else
+        warn "no hay driver Vulkan; voxtype usará CPU"
+    fi
+
+    # 6. Servicio de usuario
     if ! have systemctl; then
         warn "systemctl no está disponible; no se habilita voxtype.service"
         return
@@ -713,7 +805,7 @@ do_voxtype() {
     # Reinicia siempre: así se aplican cambios del TOML (modelo,
     # idioma, meeting…) aunque el symlink no haya cambiado.
     if systemctl --user restart voxtype.service >>"$LOG_FILE" 2>&1; then
-        ok "voxtype.service reiniciado (modelo $model)"
+        ok "voxtype.service reiniciado (motor $engine · modelo $model)"
     else
         warn "no se pudo reiniciar voxtype.service; hazlo a mano: systemctl --user restart voxtype"
     fi
