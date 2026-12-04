@@ -9,6 +9,7 @@ import { UiRouter } from "./ui/router.js";
 import type { UiActionStep, UiRoute, UiTarget } from "./ui/types.js";
 
 const VERSION = "0.2.0";
+const BATCH_ONLY = process.env.LING_UI_BATCH_ONLY === "1";
 
 function textResult(value: unknown): CallToolResult {
   return {
@@ -97,8 +98,9 @@ async function main(): Promise<void> {
   const server = new McpServer(
     { name: "ling-ui", version: VERSION },
     {
-      instructions:
-        "Router de automatización semántica de Ling. Orden obligatorio: 1) get_active_window o inspect_ui/inspect_ui target=browser; 2) si la tarea tiene 2 o más acciones, usa execute_ui_actions en UNA sola llamada (find/type/select/check/click/wait_for_text/assert_text); no encadenes find_ui_element + click_ui_element + type_into_element por separado, eso multiplica latencia y tokens; 3) usa herramientas sueltas solo para una acción única o para diagnosticar un fallo; 4) verifica con get_element_state o pasos assert_* del lote. Usa capture_screenshot e inspect_visual_region SOLO cuando inspect_ui devuelva route=visual, cuando el usuario pida una captura, o cuando la información semántica no permita identificar el elemento. No captures pantalla tras cada clic. Las referencias caducan al navegar, cambiar de pestaña o cerrar la aplicación: reinspecciona si recibes stale_ref. No ejecutes compras, publicaciones, envíos, borrados ni cierres sin confirm:true.",
+      instructions: BATCH_ONLY
+        ? "Router de automatización semántica de Ling en MODO BATCH-ONLY. Las herramientas de acción suelta (click_ui_element, type_into_element, select_ui_element, scroll_ui_element) NO están registradas. Toda acción debe ejecutarse con execute_ui_actions, incluso si es un solo paso. Orden: get_active_window o inspect_ui; find_ui_element/inspect_ui para obtener refs; execute_ui_actions con find/type/select/check/click/wait_for_text/assert_text; verifica con get_element_state o assert_*. Usa capture_screenshot e inspect_visual_region SOLO cuando inspect_ui devuelva route=visual, cuando el usuario pida una captura o no haya información semántica. No captures tras cada clic. Reinspecciona si stale_ref. No ejecutes acciones sensibles sin confirm:true."
+        : "Router de automatización semántica de Ling. Orden obligatorio: 1) get_active_window o inspect_ui/inspect_ui target=browser; 2) si la tarea tiene 2 o más acciones, usa execute_ui_actions en UNA sola llamada (find/type/select/check/click/wait_for_text/assert_text); no encadenes find_ui_element + click_ui_element + type_into_element por separado, eso multiplica latencia y tokens; 3) usa herramientas sueltas solo para una acción única o para diagnosticar un fallo; 4) verifica con get_element_state o pasos assert_* del lote. Usa capture_screenshot e inspect_visual_region SOLO cuando inspect_ui devuelva route=visual, cuando el usuario pida una captura, o cuando la información semántica no permita identificar el elemento. No captures pantalla tras cada clic. Las referencias caducan al navegar, cambiar de pestaña o cerrar la aplicación: reinspecciona si recibes stale_ref. No ejecutes compras, publicaciones, envíos, borrados ni cierres sin confirm:true.",
     },
   );
 
@@ -222,6 +224,7 @@ async function main(): Promise<void> {
     },
   );
 
+  if (!BATCH_ONLY) {
   server.registerTool(
     "click_ui_element",
     {
@@ -322,6 +325,8 @@ async function main(): Promise<void> {
       }
     },
   );
+
+  }
 
   server.registerTool(
     "execute_ui_actions",

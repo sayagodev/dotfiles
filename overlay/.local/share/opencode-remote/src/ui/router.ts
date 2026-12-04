@@ -1307,6 +1307,7 @@ export class UiRouter {
     return {
       ok: hyprOk && atspiOk && browserOk,
       routeDefault: "web para el navegador gestionado · atspi para apps nativas · visual como fallback",
+      batchOnly: process.env.LING_UI_BATCH_ONLY === "1",
       checks,
       metrics: this.metrics.snapshot(),
       memory: process.memoryUsage(),

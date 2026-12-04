@@ -58,6 +58,14 @@ hl.bind(voxtypeKey, hl.dsp.exec_cmd("voxtype record toggle"), { description = "V
 hl.env("XMODIFIERS", "@im=fcitx")
 hl.env("SDL_IM_MODULE", "fcitx")
 
+-- Accesibilidad forzada para automatización semántica.
+-- Firefox necesita MOZ_ACCESSIBILITY_ATK2 para publicar su árbol AT-SPI.
+-- Chromium/Electron necesitan ACCESSIBILITY_ENABLED; el flag de Chromium
+-- --force-renderer-accessibility se añade en el lanzador del router.
+hl.env("MOZ_ACCESSIBILITY_ATK2", "1")
+hl.env("GNOME_ACCESSIBILITY", "1")
+hl.env("ACCESSIBILITY_ENABLED", "1")
+
 -- Autostart custom: sobrevive a updates de ml4w/omarchy (no tocar conf/autostart.lua)
 hl.on("hyprland.start", function()
 	-- Fcitx5: arrancar daemon si no está corriendo.
@@ -74,7 +82,14 @@ hl.on("hyprland.start", function()
 	-- OpenCode remoto: servicio de OpenCode y bot de Telegram.
 	-- Si la categoría no está instalada, los comandos no rompen la sesión.
 	hl.exec_cmd(HOME .. "/.opencode/bin/opencode service start 2>/dev/null || true")
-	hl.exec_cmd("systemctl --user start opencode-telegram.service 2>/dev/null || true")
+	-- El bot es opt-in por máquina: crear ~/.config/opencode-telegram-bot/disabled
+	-- para que este escritorio no compita con el de la laptop por el token.
+	local bot_marker = io.open(HOME .. "/.config/opencode-telegram-bot/disabled", "r")
+	if bot_marker then
+		bot_marker:close()
+	else
+		hl.exec_cmd("systemctl --user start opencode-telegram.service 2>/dev/null || true")
+	end
 	-- No Suspend: re-aplica el estado si quedó activo (marker en ml4w/settings)
 	hl.exec_cmd(HOME .. "/.config/ml4w/scripts/ml4w-toggle-no-suspend start")
 end)

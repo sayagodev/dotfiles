@@ -126,6 +126,8 @@ Cada elemento devuelve `ref`, `role`, `name`, `value`, `states`, `actions` y con
 
 `preferred target` recuerda si la última operación fue web o nativa, de modo que un `execute_ui_actions` posterior a `navigate_web` sigue en el navegador sin repetir `target`.
 
+El servidor que usa OpenCode arranca con `LING_UI_BATCH_ONLY=1`: las herramientas de acción suelta (`click_ui_element`, `type_into_element`, `select_ui_element`, `scroll_ui_element`) no se registran. Toda acción va por `execute_ui_actions`, incluso si es un solo paso. Esto evita que el agente encadene llamadas sueltas y garantiza el batch. Para depurar manualmente puedes ejecutar `LING_UI_BATCH_ONLY=0 node dist/ui-mcp.js`.
+
 ### Caché, eventos e invalidación
 
 - Inspecciones repetidas dentro de 1.5 s devuelven `cached:true` (medido: 39/40 aciertos en estrés).
@@ -170,7 +172,8 @@ El servidor `ui` se registra así (ya está en `opencode.json` del proyecto y en
         "type": "local",
         "command": ["ling-ui-mcp"],
         "protocol": "legacy",
-        "codemode": false
+        "codemode": false,
+        "environment": { "LING_UI_BATCH_ONLY": "1" }
       }
     }
   }
@@ -259,6 +262,7 @@ En Telegram, `/status` muestra el proyecto y el modelo; `/projects` cambia de pr
 ## Limitaciones conocidas
 
 - **Firefox**: AT-SPI expone el árbol del navegador, pero es enorme y las acciones sobre contenido web pueden ser limitadas. Playwright no puede adjuntarse a un Firefox ya abierto. Para web se usa el Chromium gestionado o el MCP Playwright.
+- **Accesibilidad forzada**: Firefox necesita `MOZ_ACCESSIBILITY_ATK2=1` (y `GNOME_ACCESSIBILITY=1`); Chromium/Electron necesitan `--force-renderer-accessibility` y `ACCESSIBILITY_ENABLED=1`. El router reintenta y despierta árboles perezosos, pero una app arrancada con el bus AT-SPI apagado debe reiniciarse. `custom.lua` ya define estas variables para apps lanzadas desde Hyprland.
 - **Stremio/Electron y kitty**: no exponen AT-SPI en este entorno → `route:"visual"`.
 - **Nautilus**: los `listitem` de la barra lateral son visibles/focusables pero no exponen `Action`; `click_ui_element` devuelve `no_action`. Se usa Ctrl+L/teclado como fallback y se verifica el título. No hay clic por geometría fiable.
 - **Firefox**: el árbol AT-SPI permite leer y verificar la página, pero enfocar un input de contenido web puede fallar (Tab no llega); se usa un atajo de navegador como Ctrl+L y luego se verifica semánticamente.

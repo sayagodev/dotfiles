@@ -162,6 +162,47 @@ def find_app(pid: int | None = None, name: str | None = None):
     return candidates[0] if candidates else None
 
 
+def wake_frame(frame) -> None:
+    """Nudge lazy Chromium/Electron/Firefox accessibility trees.
+
+    Chromium exposes only a skeleton until a client reads attributes on a
+    frame. The call is harmless for GTK, but only used when a frame is empty.
+    """
+    try:
+        frame.get_attributes()
+    except Exception:
+        pass
+    try:
+        if frame.get_child_count() > 0:
+            return
+    except Exception:
+        return
+    for _ in range(10):
+        time.sleep(0.05)
+        try:
+            if frame.get_child_count() > 0:
+                return
+        except Exception:
+            return
+
+
+def find_app_ready(pid: int | None, name: str | None):
+    # Firefox and Chromium can register on AT-SPI lazily, just after the
+    # client connects. Retry briefly instead of declaring "no accessibility".
+    app = None
+    for _ in range(5):
+        app = find_app(pid, name)
+        if app is not None:
+            try:
+                if app.get_child_count() == 0:
+                    wake_frame(app)
+            except Exception:
+                pass
+            return app
+        time.sleep(0.15)
+    return app
+
+
 def role_of(node) -> str:
     raw = (safe_call(node, "get_role_name", "") or "").lower()
     return _ROLE_MAP.get(raw, raw)
@@ -454,6 +495,8 @@ def traverse_collect(app, window_title: str | None, max_nodes: int, max_depth: i
                      max_elements: int, include_text: bool,
                      include_context: bool) -> dict:
     root = find_window(app, window_title)
+    if root is not None and safe_call(root, "get_child_count", 0) == 0:
+        wake_frame(root)
     root_name = safe_call(root, "get_name", "") if root is not None else ""
     visited = 0
     elements: list[dict] = []
@@ -537,7 +580,7 @@ def op_inspect(params: dict) -> dict:
     if not refresh and key in CACHE and now - CACHE[key][0] < 1.0:
         return CACHE[key][1]
 
-    app = find_app(pid if isinstance(pid, int) else None, app_name)
+    app = find_app_ready(pid if isinstance(pid, int) else None, app_name)
     if app is None:
         raise BridgeError(
             "no_accessibility",
@@ -564,13 +607,15 @@ def op_find(params: dict) -> dict:
     max_nodes = int(params.get("max_nodes", 2200))
     max_depth = int(params.get("max_depth", 16))
 
-    app = find_app(pid if isinstance(pid, int) else None, app_name)
+    app = find_app_ready(pid if isinstance(pid, int) else None, app_name)
     if app is None:
         raise BridgeError(
             "no_accessibility",
             f"Ninguna aplicación AT-SPI coincide con pid={pid} nombre={app_name}",
         )
     root = find_window(app, window_title)
+    if root is not None and safe_call(root, "get_child_count", 0) == 0:
+        wake_frame(root)
     window_name = safe_call(root, "get_name", "") or (safe_call(app, "get_name", "") or "")
     app_name_value = safe_call(app, "get_name", "") or ""
     app_pid = safe_call(app, "get_process_id", -1)

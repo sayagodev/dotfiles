@@ -16,8 +16,14 @@ const appConfigSchema = z.object({
 
 export const DEFAULT_APPS: AppConfig = {
   apps: {
-    firefox: { command: ["firefox"], description: "Navegador Firefox" },
-    chromium: { command: ["chromium"], description: "Navegador Chromium" },
+    firefox: {
+      command: ["env", "MOZ_ACCESSIBILITY_ATK2=1", "GNOME_ACCESSIBILITY=1", "firefox"],
+      description: "Navegador Firefox con accesibilidad forzada",
+    },
+    chromium: {
+      command: ["chromium", "--force-renderer-accessibility"],
+      description: "Navegador Chromium con accesibilidad forzada",
+    },
     kitty: { command: ["kitty"], description: "Terminal kitty" },
     foot: { command: ["foot"], description: "Terminal foot" },
     alacritty: { command: ["alacritty"], description: "Terminal alacritty" },

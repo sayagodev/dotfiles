@@ -67,4 +67,9 @@ elif [[ -x /usr/bin/google-chrome ]]; then
 fi
 
 printf 'playwright-mcp-profile: profile=%s dir=%s\n' "$profile" "$profile_dir" >&2
+# Fuerza accesibilidad también en el navegador/Electron que lance Playwright.
+export ACCESSIBILITY_ENABLED="${ACCESSIBILITY_ENABLED:-1}"
+export GNOME_ACCESSIBILITY="${GNOME_ACCESSIBILITY:-1}"
+export MOZ_ACCESSIBILITY_ATK2="${MOZ_ACCESSIBILITY_ATK2:-1}"
+
 exec playwright-mcp "${args[@]}" "$@"

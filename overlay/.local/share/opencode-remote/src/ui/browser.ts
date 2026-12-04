@@ -408,12 +408,18 @@ export class BrowserManager {
     this.lastError = "";
     try {
       await mkdir(this.profileDir, { recursive: true, mode: 0o700 });
+      const browserEnv = Object.fromEntries(
+        Object.entries(process.env).filter(
+          (entry): entry is [string, string] => entry[1] !== undefined,
+        ),
+      );
       const context = await chromium.launchPersistentContext(this.profileDir, {
         executablePath: this.executable(),
         headless: process.env.LING_BROWSER_HEADED !== "1",
         viewport: { width: 1280, height: 800 },
         locale: "es-ES",
-        args: ["--disable-dev-shm-usage"],
+        env: { ...browserEnv, ACCESSIBILITY_ENABLED: "1" },
+        args: ["--disable-dev-shm-usage", "--force-renderer-accessibility"],
       });
       this.context = context;
       const browser = context.browser();

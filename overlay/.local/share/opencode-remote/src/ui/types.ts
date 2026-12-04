@@ -83,6 +83,7 @@ export interface UiDoctorCheck {
 export interface UiDoctorReport {
   ok: boolean;
   routeDefault: string;
+  batchOnly?: boolean;
   checks: UiDoctorCheck[];
   metrics: UiMetrics;
   memory: NodeJS.MemoryUsage;

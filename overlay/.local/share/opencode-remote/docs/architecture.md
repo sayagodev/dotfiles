@@ -77,6 +77,10 @@ ventana activa/indicada
 - `visual`: no se captura automáticamente. La respuesta incluye `route:"visual"` y un `hint`; el agente decide si llama a las herramientas visuales.
 - `hypr`: reservado para estado del compositor; las herramientas de ventanas siguen en el MCP `hypr`.
 
+### Batch-only
+
+El servidor que usa OpenCode se arranca con `LING_UI_BATCH_ONLY=1`. En ese modo no registra `click_ui_element`, `type_into_element`, `select_ui_element` ni `scroll_ui_element`: la única vía de acción es `execute_ui_actions`. Se hace así porque las instrucciones por sí solas no garantizan que el modelo agrupe pasos; ocultar las herramientas de acción suelta lo obliga. Los tests directos siguen usando el servidor completo.
+
 ### `preferredTarget`
 
 El router recuerda si la última operación fue web o nativa. Así, un `execute_ui_actions` inmediatamente después de `navigate_web` sigue en el navegador aunque el navegador gestionado sea headless y no sea la ventana activa. Un `inspect_ui` nativo cambia la preferencia a nativo.

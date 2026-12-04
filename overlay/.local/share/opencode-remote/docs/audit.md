@@ -45,7 +45,7 @@ Apps AT-SPI visibles durante la auditoría (16): `xdg-desktop-portal-gtk`, `polk
 ### Diagnóstico de AT-SPI
 
 - **GTK4**: expone `textbox`, `button`, `combobox` (con hijo `toggle button` que tiene `click`), `checkbox`, `slider`, `window`. Los checkbox/radio de GTK4 **no exponen Action** en este entorno; se resuelven con foco + `Space`. Los `extents` reportados por GTK4 en Wayland no son coordenadas de pantalla utilizables; no se hace clic por geometría.
-- **Firefox**: expone árbol, pero es enorme y dominado por chrome/menús. `a11y_find` global se corta antes de llegar a la ventana. `a11y_tree` con 2000 nodos midió ~372 KB y 332 ms. Las acciones sobre contenido web son limitadas; para web se usa Chromium gestionado/Playwright.
+- **Firefox**: expone árbol, pero es enorme y dominado por chrome/menús. `a11y_find` global se corta antes de llegar a la ventana. `a11y_tree` con 2000 nodos midió ~372 KB y 332 ms. Las acciones sobre contenido web son limitadas; para web se usa Chromium gestionado/Playwright. La exposición es perezosa: si arranca sin `MOZ_ACCESSIBILITY_ATK2=1`/`GNOME_ACCESSIBILITY=1` o antes de que el bus AT-SPI esté activo, puede no registrar el árbol; el router reintenta/despierta y `custom.lua` fuerza las variables para los próximos lanzamientos.
 - **Nautilus**: GTK4; necesita profundidad ~16 porque los toolkits anidan paneles. Con la profundidad por defecto anterior (6) devolvía 0 elementos; con 16 devuelve 12 en 63 ms.
 - **Stremio (Electron)**: no hay app AT-SPI con su PID; `route:"visual"`.
 - **kitty**: terminal sin puente AT-SPI; `route:"visual"`.

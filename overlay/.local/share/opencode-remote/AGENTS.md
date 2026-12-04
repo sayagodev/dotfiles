@@ -13,7 +13,7 @@ Este proyecto controla el escritorio Linux por Telegram/OpenCode. La regla centr
 4. Actúa por referencia: `click_ui_element`, `type_into_element`, `select_ui_element`, `scroll_ui_element`.
 5. Verifica con `get_element_state` o con pasos `assert_text` / `assert_value` de `execute_ui_actions`.
 
-Si la tarea tiene **2 o más acciones**, usa **`execute_ui_actions` en una sola llamada**. No encadenes `find_ui_element` + `click_ui_element` + `type_into_element` por separado: eso multiplica latencia y tokens. Las herramientas sueltas son para una acción única o para diagnosticar un fallo concreto. No repitas inspecciones completas entre cada paso.
+El servidor `ui` del agente corre en **batch-only**: `click_ui_element`, `type_into_element`, `select_ui_element` y `scroll_ui_element` no están registradas. Toda acción va dentro de **`execute_ui_actions`**, incluso si es un solo paso. No encadenes `find/click/type` sueltos ni esperes que las herramientas de acción existan. Para diagnosticar manualmente puedes arrancar el servidor con `LING_UI_BATCH_ONLY=0`.
 
 ## Navegador
 
@@ -41,7 +41,8 @@ Si la tarea tiene **2 o más acciones**, usa **`execute_ui_actions` en una sola 
 
 ## Límites conocidos
 
-- Firefox: AT-SPI expone su árbol, pero es enorme y las acciones sobre contenido web pueden ser limitadas; enfocar inputs de página puede fallar. Para web usa el Chromium gestionado o el MCP Playwright; si necesitas la sesión de Firefox, usa Ctrl+L/teclado y verifica por semántica.
+- Firefox: AT-SPI expone su árbol, pero es enorme y las acciones sobre contenido web pueden ser limitadas; enfocar inputs de página puede fallar. Para web usa el Chromium gestionado o el MCP Playwright; si necesitas la sesión de Firefox, usa Ctrl+L/teclado y verifica por semántica. Firefox debe arrancar con `MOZ_ACCESSIBILITY_ATK2=1`/`GNOME_ACCESSIBILITY=1`; el router reintenta y despierta árboles perezosos.
+- Chromium/Electron: necesitan `--force-renderer-accessibility` y `ACCESSIBILITY_ENABLED=1`; el navegador gestionado ya los usa. Stremio/Electron aquí no expone árbol.
 - Nautilus: los listitem de la barra lateral no exponen Action; `click_ui_element` puede devolver `no_action`. Usa Ctrl+L/teclado y verifica el título.
 - Stremio/Electron y kitty no exponen AT-SPI en este entorno: fallback visual.
 - Los `extents` de GTK4 en Wayland no son coordenadas de pantalla fiables; no hagas clic por geometría.

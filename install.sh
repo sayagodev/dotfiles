@@ -1358,10 +1358,14 @@ EOF
         return
     }
     systemctl --user daemon-reload >>"$LOG_FILE" 2>&1 || true
-    if [[ ${AGENT_DISABLE_TELEGRAM:-0} == 1 ]]; then
+    local bot_marker="$REAL_HOME/.config/opencode-telegram-bot/disabled"
+    if [[ ${AGENT_DISABLE_TELEGRAM:-0} == 1 || -f $bot_marker ]]; then
+        mkdir -p "$(dirname "$bot_marker")" >>"$LOG_FILE" 2>&1 || true
+        : >"$bot_marker" 2>>"$LOG_FILE" || true
+        chmod 600 "$bot_marker" 2>/dev/null || true
         systemctl --user disable opencode-telegram.service >>"$LOG_FILE" 2>&1 || true
         systemctl --user stop opencode-telegram.service >>"$LOG_FILE" 2>&1 || true
-        ok "bot de Telegram desactivado y apagado (AGENT_DISABLE_TELEGRAM=1)"
+        ok "bot de Telegram desactivado y apagado (marcador $bot_marker)"
     else
         if systemctl --user enable opencode-telegram.service >>"$LOG_FILE" 2>&1; then
             ok "opencode-telegram.service habilitado"

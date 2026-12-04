@@ -134,6 +134,8 @@ Se repitió la prueba integral con esa instrucción y un batch explícito de 10 
 
 El segundo agente respondió `ok — 10 pasos` y el estado final se verificó por separado: `Nombre=Ling Batch`, `Pais=Argentina`, checkbox `true`, label `OK Ling Batch Argentina 1`. La ruta batch reduce llamadas, tiempo y tokens de forma medible.
 
+Además, el servidor que usa el agente quedó en **batch-only** (`LING_UI_BATCH_ONLY=1`): las 4 herramientas de acción suelta no se registran y solo quedan 10 herramientas `ui`. Una prueba directa de ese modo confirmó `tools=10`, `hidden=4` y un batch nativo de 5 pasos correcto. Para depurar manualmente se puede arrancar con `LING_UI_BATCH_ONLY=0`.
+
 ## Pruebas en apps reales (autorizadas por el usuario)
 
 Se ejecutaron tareas reales, de solo lectura/navegación, con la sesión del usuario. Datos crudos en [`real-apps-e2e.json`](real-apps-e2e.json).

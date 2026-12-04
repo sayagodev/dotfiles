@@ -69,7 +69,8 @@ jq --argjson hypr "$HYPR_CMD" --argjson ui "$UI_CMD" '
     type: "local",
     command: $ui,
     protocol: "legacy",
-    codemode: false
+    codemode: false,
+    environment: { LING_UI_BATCH_ONLY: "1" }
   } |
   .mcp.servers.playwright = {
     type: "local",

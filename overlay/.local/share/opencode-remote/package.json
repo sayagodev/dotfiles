@@ -17,7 +17,8 @@
     "test:baseline": "node test/baseline.mjs",
     "test:stress": "node test/ui-stress.mjs",
     "test:locators": "node test/playwright-locators.mjs",
-    "test:coverage": "node test/app-coverage.mjs"
+    "test:coverage": "node test/app-coverage.mjs",
+    "test:batch-only": "node test/ui-batch-only.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
