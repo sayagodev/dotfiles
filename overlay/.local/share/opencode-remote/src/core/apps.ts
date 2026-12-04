@@ -24,6 +24,10 @@ export const DEFAULT_APPS: AppConfig = {
       command: ["chromium", "--force-renderer-accessibility"],
       description: "Navegador Chromium con accesibilidad forzada",
     },
+    "google-chrome": {
+      command: ["google-chrome", "--force-renderer-accessibility"],
+      description: "Google Chrome con accesibilidad forzada",
+    },
     kitty: { command: ["kitty"], description: "Terminal kitty" },
     foot: { command: ["foot"], description: "Terminal foot" },
     alacritty: { command: ["alacritty"], description: "Terminal alacritty" },
@@ -59,7 +63,13 @@ export async function loadApps(): Promise<Record<string, AppEntry>> {
 
 export async function resolveApp(name: string): Promise<AppEntry> {
   const apps = await loadApps();
-  const needle = name.trim().toLowerCase();
+  const aliases: Record<string, string> = {
+    chrome: "google-chrome",
+    "google chrome": "google-chrome",
+    "google-chrome-stable": "google-chrome",
+    "firefox-esr": "firefox",
+  };
+  const needle = (aliases[name.trim().toLowerCase()] ?? name.trim().toLowerCase());
   const key = Object.keys(apps).find(
     (candidate) => candidate.toLowerCase() === needle,
   );
@@ -74,11 +84,11 @@ export async function resolveApp(name: string): Promise<AppEntry> {
   return entry;
 }
 
-export async function openApp(name: string): Promise<OpenAppResult> {
+export async function openApp(name: string, extraArgs: string[] = []): Promise<OpenAppResult> {
   const entry = await resolveApp(name);
   const [command, ...args] = entry.command;
 
-  const child = spawn(command, args, {
+  const child = spawn(command, [...args, ...extraArgs], {
     detached: true,
     stdio: "ignore",
     env: process.env,
@@ -99,7 +109,7 @@ export async function openApp(name: string): Promise<OpenAppResult> {
   return {
     name,
     pid: child.pid ?? -1,
-    command: entry.command,
+    command: [...entry.command, ...extraArgs],
   };
 }
 

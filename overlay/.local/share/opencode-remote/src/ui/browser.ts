@@ -530,8 +530,16 @@ export class BrowserManager {
     }
   }
 
-  async tabs(): Promise<BrowserTab[]> {
-    const context = await this.ensure();
+  async currentUrl(): Promise<{ url: string; title: string; tab: number }> {
+    const { page, seq } = await this.activePage();
+    return {
+      url: page.url(),
+      title: await page.title().catch(() => ""),
+      tab: seq,
+    };
+  }
+
+  async tabs(): Promise<BrowserTab[]> {    const context = await this.ensure();
     const result: BrowserTab[] = [];
     for (const page of context.pages()) {
       if (page.isClosed()) continue;

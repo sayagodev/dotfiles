@@ -227,6 +227,7 @@ export class AtspiClient {
     include_text?: boolean;
     include_context?: boolean;
     refresh?: boolean;
+    scope?: string;
   }): Promise<NativeSnapshotResult> {
     return this.request<NativeSnapshotResult>("inspect", params);
   }
@@ -242,6 +243,7 @@ export class AtspiClient {
     max_results?: number;
     max_nodes?: number;
     max_depth?: number;
+    scope?: string;
   }): Promise<NativeFindResult> {
     return this.request<NativeFindResult>("find", params, 15000);
   }
@@ -295,6 +297,21 @@ export class AtspiClient {
     amount: number,
   ): Promise<NativeActionResult> {
     return this.request<NativeActionResult>("scroll", { ref, direction, amount });
+  }
+
+  async navigate(
+    url: string,
+    newTab = false,
+  ): Promise<{ ok: boolean; url: string; new_tab: boolean; sid: string }> {
+    return this.request("navigate", { url, new_tab: newTab }, 15000);
+  }
+
+  async url(params: {
+    pid?: number;
+    app?: string;
+    window?: string;
+  }): Promise<{ url: string; method: string; sid: string }> {
+    return this.request("url", params, 10000);
   }
 
   async close(): Promise<void> {

@@ -81,6 +81,18 @@ ventana activa/indicada
 
 El servidor que usa OpenCode se arranca con `LING_UI_BATCH_ONLY=1`. En ese modo no registra `click_ui_element`, `type_into_element`, `select_ui_element` ni `scroll_ui_element`: la única vía de acción es `execute_ui_actions`. Se hace así porque las instrucciones por sí solas no garantizan que el modelo agrupe pasos; ocultar las herramientas de acción suelta lo obliga. Los tests directos siguen usando el servidor completo.
 
+### Scope de contenido y compactación
+
+En Firefox/Chrome/Chromium, AT-SPI expone a la vez el chrome del navegador (menús, bookmarks, toolbar) y los documentos de **todas** las pestañas. El puente busca el `document web` con estado `SHOWING` y empieza a recorrer ahí. Eso elimina menús y pestañas de fondo, y evita que `find` devuelva coincidencias de otra pestaña. `scope:"all"` conserva el comportamiento antiguo para diagnósticos.
+
+La respuesta nativa ya no repite `app`, `pid` y `window` en cada elemento: van una vez en la cabecera. Los `states` se reducen a los relevantes (`checked`, `selected`, `focused`, `expanded`, `editable`, `disabled`) y `actions` solo se devuelve en `get_element_state`. Medido en el E2E: 38 002 → 22 348 bytes (−41.2 %).
+
+### Navegación nativa, URL y atajos
+
+`execute_ui_actions` acepta `open_app` (app + URL), `navigate` (detecta Firefox/Chrome nativo y usa Ctrl+L + pegado + Return), `get_url` (lee la barra de direcciones y usa el portapapeles como respaldo), `press` con acordes (`ctrl+t`, `ctrl+w`, `alt+Left`) y `select_tab`/`close_tab` nativos (Ctrl+1..8 / Ctrl+W). El pegado evita que el autocompletado de Chrome se coma caracteres como `/?`.
+
+`navigate` espera hasta 2.5 s a que cambie el título. Si la URL no cambia el título, no debe usarse como única verificación: el lote debe incluir `wait_for_text` o `assert_text`.
+
 ### `preferredTarget`
 
 El router recuerda si la última operación fue web o nativa. Así, un `execute_ui_actions` inmediatamente después de `navigate_web` sigue en el navegador aunque el navegador gestionado sea headless y no sea la ventana activa. Un `inspect_ui` nativo cambia la preferencia a nativo.

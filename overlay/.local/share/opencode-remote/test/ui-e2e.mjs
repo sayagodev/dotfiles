@@ -240,6 +240,8 @@ try {
   phase = "web";
   const nav = await call("navigate_web", { url: `${webUrl}/index.html` });
   check("navegación web", nav.parsed.title === "Ling Form");
+  const webUrlNow = await call("get_url", { target: "browser" });
+  check("get_url web", String(webUrlNow.parsed.url).endsWith("/index.html"), webUrlNow.parsed.url);
   const webInspect = await call("inspect_ui", { target: "browser", max_elements: 25 });
   check("inspección DOM compacta", webInspect.parsed.route === "web" && webInspect.parsed.elements.length >= 8, `${webInspect.text.length} bytes`);
   check("sin captura en DOM", webInspect.images.length === 0);

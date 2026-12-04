@@ -47,7 +47,7 @@ Se descartó extender `wayland-mcp` (Rust) porque se quería conservarlo como fa
 
 ## Verification
 
-- `node test/ui-e2e.mjs`: 34/34.
+- `node test/ui-e2e.mjs`: 35/35.
 - `node test/ui-stress.mjs`: 16/16.
 - `node test/baseline.mjs`: 99.5 % menos texto nativo, 75 % menos llamadas en batch, 84.9 % menos texto en página larga.
 - `node test/playwright-locators.mjs`: roles/etiquetas/ARIA/eventos OK.

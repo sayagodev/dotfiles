@@ -1395,7 +1395,7 @@ EOF
     else
         mkdir -p "$dst/docs" >>"$LOG_FILE" 2>&1 || true
         if (cd "$dst" && node test/ui-e2e.mjs >>"$LOG_FILE" 2>&1); then
-            ok "prueba E2E semántica (34 checks)"
+            ok "prueba E2E semántica (35 checks)"
         else
             fail "la prueba E2E semántica falló" \
                 "Revisa $LOG_FILE y ejecuta: cd $dst && node test/ui-e2e.mjs"

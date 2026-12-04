@@ -98,6 +98,8 @@ jq --argjson hypr "$HYPR_CMD" --argjson ui "$UI_CMD" '
     { action: "ui_get_element_state", resource: "*", effect: "allow" },
     { action: "ui_get_active_window", resource: "*", effect: "allow" },
     { action: "ui_get_ui_changes", resource: "*", effect: "allow" },
+    { action: "ui_open_app", resource: "*", effect: "allow" },
+    { action: "ui_get_url", resource: "*", effect: "allow" },
     { action: "ui_click_ui_element", resource: "*", effect: "allow" },
     { action: "ui_type_into_element", resource: "*", effect: "allow" },
     { action: "ui_select_ui_element", resource: "*", effect: "allow" },

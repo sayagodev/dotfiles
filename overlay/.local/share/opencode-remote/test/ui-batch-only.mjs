@@ -49,6 +49,13 @@ try {
     if (tools.includes(hidden)) throw new Error(`batch-only expone ${hidden}`);
   }
   if (!tools.includes("execute_ui_actions")) throw new Error("falta execute_ui_actions");
+  if (!tools.includes("open_app") || !tools.includes("get_url")) {
+    throw new Error("faltan open_app/get_url");
+  }
+  const expectedTools = 12;
+  if (tools.length !== expectedTools) {
+    throw new Error(`se esperaban ${expectedTools} herramientas, hay ${tools.length}: ${tools.join(",")}`);
+  }
   const doctor = await call("ui_doctor");
   if (doctor.batchOnly !== true) throw new Error("doctor no reporta batchOnly");
   const batch = await call("execute_ui_actions", {
@@ -57,7 +64,7 @@ try {
       { op: "type", text: "Ling Batch Only" },
       { op: "find", name: "Continuar", role: "button" },
       { op: "click" },
-      { op: "wait_for_text", text: "OK Ling Batch Only", timeout_ms: 2000 },
+      { op: "assert_text", text: "OK Ling Batch Only", timeout_ms: 2000 },
     ],
   });
   if (!batch.ok) throw new Error("batch falló");

@@ -2,25 +2,37 @@
 
 Este proyecto controla el escritorio Linux por Telegram/OpenCode. La regla central es **semántica primero, visión al final**.
 
-## Orden obligatorio
+## Flujo óptimo (batch-only)
 
-1. Identifica la ventana con `get_active_window` (MCP `ui`) o `hypr_get_active_window`.
-2. Inspecciona con `inspect_ui`:
-   - `target:"browser"` para el Chromium gestionado.
-   - `target:"active"` o `window:"..."` para apps nativas.
-   - `mode:"aria"` solo si necesitas el árbol ARIA completo; es más caro.
+1. No empieces siempre con `get_active_window`. Si el usuario ya dijo la app o la URL, actúa directamente. No gastes una llamada listando MCPs, modelos o archivos del proyecto: usa `ui_open_app` o `execute_ui_actions`.
+2. Toda acción va dentro de **`execute_ui_actions`**, incluso si es un solo paso. Las herramientas sueltas `click_ui_element`, `type_into_element`, `select_ui_element` y `scroll_ui_element` no están registradas.
+3. Para abrir: `ui_open_app` con `app` y, si es un navegador, `url` en la misma llamada. No uses `shell` con `nohup`, `sleep` ni variables de entorno.
+4. Para navegar en Firefox/Chrome nativo: paso `navigate` con `url` y opcional `new_tab`; espera el cambio de título. Para el Chromium gestionado: `navigate_web` o `navigate target:"browser"`.
+5. Para obtener el enlace de la página o de un tweet: `get_url`. No abras el menú `...`, no uses "Copiar enlace" ni vuelvas atrás.
+6. Para pestañas: `press` con `ctrl+t` / `ctrl+w`, o `new_tab` / `select_tab` / `close_tab` dentro del mismo lote. No uses llamadas sueltas a `wayland_key`.
+7. Para localizar y actuar: `find` con `use_first:true` seguido de `click` en el mismo lote. No hagas un `find` separado solo para leer el `ref`.
+8. Usa `inspect_ui` solo cuando no sepas la estructura. En navegadores devuelve por defecto solo la pestaña visible (`scope:"auto"`), sin menús ni otras pestañas. No pidas 120 elementos ni `include_text` salvo necesidad.
+9. Para YouTube: resuelve el vídeo con `yt-dlp --flat-playlist --print "%(id)s" "ytsearch1:QUERY"` y navega directo a `https://www.youtube.com/watch?v=ID`. Es determinista y evita el buscador por UI. Después pulsa `k` para reproducir/pausar; no busques el botón "Reproducir" salvo que `k` no funcione.
+10. No uses `shell sleep`: `navigate`, `wait_for_text` y `assert_text` ya esperan. Un `sleep` cuesta una llamada completa al modelo.
+11. Para audio/vídeo, verifica con `playerctl status` y/o `pactl list sink-inputs`; si confirman la reproducción, no captures pantalla.
+12. Verifica al final con `assert_text` o `get_element_state`; no captures pantalla tras cada clic.
+
+## Orden semántico
+
+1. Identifica la ventana con `get_active_window` solo si no sabes dónde actuar.
+2. Inspecciona con `inspect_ui` (`target:"browser"` para el Chromium gestionado; `target:"active"` para apps nativas).
 3. Localiza el control con `find_ui_element` por `name`, `role`, `label`, `text` o `value`.
-4. Actúa por referencia: `click_ui_element`, `type_into_element`, `select_ui_element`, `scroll_ui_element`.
-5. Verifica con `get_element_state` o con pasos `assert_text` / `assert_value` de `execute_ui_actions`.
+4. Actúa por referencia dentro de `execute_ui_actions`.
+5. Verifica con `get_element_state` o con pasos `assert_text` / `assert_value`.
 
-El servidor `ui` del agente corre en **batch-only**: `click_ui_element`, `type_into_element`, `select_ui_element` y `scroll_ui_element` no están registradas. Toda acción va dentro de **`execute_ui_actions`**, incluso si es un solo paso. No encadenes `find/click/type` sueltos ni esperes que las herramientas de acción existan. Para diagnosticar manualmente puedes arrancar el servidor con `LING_UI_BATCH_ONLY=0`.
+Para diagnosticar manualmente puedes arrancar el servidor con `LING_UI_BATCH_ONLY=0`.
 
 ## Navegador
 
-- Abre páginas con `navigate_web` (Chromium Playwright gestionado, perfil persistente aislado).
-- Después usa `inspect_ui target:"browser"` o `find_ui_element target:"browser"`.
+- `ui_open_app app:"firefox" url:"..."` o `app:"google-chrome"` abre y enfoca el navegador en una sola llamada.
+- `navigate` detecta si la ventana activa es Firefox/Chrome nativo y navega por teclado; `navigate_web` es solo para el Chromium Playwright gestionado.
+- `get_url` lee la URL completa de la pestaña activa (AT-SPI + portapapeles como respaldo).
 - Para formularios web: `type`, `select`, `check`, `click` y `assert_text`.
-- Las pestañas se gestionan dentro de `execute_ui_actions` (`new_tab`, `select_tab`, `close_tab`) o con la pestaña activa del navegador.
 - El MCP `playwright` sigue disponible para tareas web complejas o para el navegador que ya esté usando el usuario, pero no es la primera opción si `ui` puede resolverlo.
 
 ## Apps nativas
@@ -53,7 +65,7 @@ El servidor `ui` del agente corre en **batch-only**: `click_ui_element`, `type_i
 
 ```bash
 pnpm build
-node test/ui-e2e.mjs        # 34 checks: nativo + web + pestañas + stale + OCR
+node test/ui-e2e.mjs        # 35 checks: nativo + web + pestañas + stale + OCR
 node test/ui-stress.mjs     # 16 checks: caídas, recuperación, memoria, procesos
 node test/baseline.mjs      # comparación con el sistema anterior
 node test/playwright-locators.mjs

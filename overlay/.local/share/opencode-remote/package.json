@@ -18,7 +18,9 @@
     "test:stress": "node test/ui-stress.mjs",
     "test:locators": "node test/playwright-locators.mjs",
     "test:coverage": "node test/app-coverage.mjs",
-    "test:batch-only": "node test/ui-batch-only.mjs"
+    "test:batch-only": "node test/ui-batch-only.mjs",
+    "test:real:firefox": "node test/real-browser.mjs firefox",
+    "test:real:chrome": "node test/real-browser.mjs google-chrome"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

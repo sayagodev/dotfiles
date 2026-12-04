@@ -309,6 +309,11 @@ def read_value(node):
             return state_names(node).count("checked") > 0
     except Exception:
         pass
+    # Editable fields must report their text before the combobox fallback.
+    # Firefox exposes both the URL bar and YouTube's search input as editable
+    # comboboxes; returning the accessible name made every verification fail.
+    if is_editable(node) or role == "textbox":
+        return read_text(node, cap=1000)
     if role == "combobox":
         name = safe_call(node, "get_name", "") or ""
         if name:
@@ -318,8 +323,6 @@ def read_value(node):
             return float(node.get_current_value())
         except Exception:
             pass
-    if is_editable(node) or role == "textbox":
-        return read_text(node, cap=1000)
     return None
 
 
@@ -491,12 +494,56 @@ def find_window(app, title: str | None):
     return best
 
 
+def find_web_document(root):
+    """Return the active web document of a browser window.
+
+    Firefox keeps every tab's document in AT-SPI, including background tabs
+    and all the browser chrome (menus, bookmarks, toolbars). Only the selected
+    tab has the SHOWING state. Scoping to that document removes thousands of
+    irrelevant menu nodes and avoids matches from other tabs.
+    """
+    if root is None:
+        return None
+    queue = [(root, 0)]
+    documents: list[tuple[object, set[str]]] = []
+    while queue:
+        node, depth = queue.pop(0)
+        if node is None or depth > 10:
+            continue
+        role = role_of(node)
+        if role in ("document web", "document frame", "document"):
+            documents.append((node, set(state_names(node))))
+        try:
+            count = node.get_child_count()
+        except Exception:
+            continue
+        for index in range(count):
+            child = node.get_child_at_index(index)
+            if child is not None:
+                queue.append((child, depth + 1))
+    for node, states in reversed(documents):
+        if "showing" in states:
+            return node
+    if documents:
+        return documents[-1][0]
+    return None
+
+
+def scope_root(root, scope: str):
+    if root is None or scope in ("all", "chrome"):
+        return root
+    document = find_web_document(root)
+    return document if document is not None else root
+
+
 def traverse_collect(app, window_title: str | None, max_nodes: int, max_depth: int,
                      max_elements: int, include_text: bool,
-                     include_context: bool) -> dict:
+                     include_context: bool, scope: str = "auto") -> dict:
     root = find_window(app, window_title)
     if root is not None and safe_call(root, "get_child_count", 0) == 0:
         wake_frame(root)
+    window_name = safe_call(root, "get_name", "") if root is not None else ""
+    root = scope_root(root, scope)
     root_name = safe_call(root, "get_name", "") if root is not None else ""
     visited = 0
     elements: list[dict] = []
@@ -504,7 +551,7 @@ def traverse_collect(app, window_title: str | None, max_nodes: int, max_depth: i
     stack = [(root if root is not None else app, 0)]
     app_name = safe_call(app, "get_name", "") or ""
     app_pid = safe_call(app, "get_process_id", -1)
-    window_name = root_name or app_name
+    window_name = window_name or app_name
 
     while stack:
         node, depth = stack.pop()
@@ -570,10 +617,11 @@ def op_inspect(params: dict) -> dict:
     include_text = bool(params.get("include_text", False))
     include_context = bool(params.get("include_context", True))
     refresh = bool(params.get("refresh", False))
+    scope = str(params.get("scope") or "auto")
 
     key = json.dumps(
         [pid, app_name, window_title, max_nodes, max_depth, max_elements,
-         include_text, include_context],
+         include_text, include_context, scope],
         sort_keys=True,
     )
     now = time.time()
@@ -588,7 +636,7 @@ def op_inspect(params: dict) -> dict:
         )
     result = traverse_collect(
         app, window_title, max_nodes, max_depth, max_elements, include_text,
-        include_context,
+        include_context, scope,
     )
     result["sid"] = SID
     CACHE[key] = (now, result)
@@ -606,6 +654,7 @@ def op_find(params: dict) -> dict:
     max_results = int(params.get("max_results", 8))
     max_nodes = int(params.get("max_nodes", 2200))
     max_depth = int(params.get("max_depth", 16))
+    scope = str(params.get("scope") or "auto")
 
     app = find_app_ready(pid if isinstance(pid, int) else None, app_name)
     if app is None:
@@ -616,7 +665,9 @@ def op_find(params: dict) -> dict:
     root = find_window(app, window_title)
     if root is not None and safe_call(root, "get_child_count", 0) == 0:
         wake_frame(root)
-    window_name = safe_call(root, "get_name", "") or (safe_call(app, "get_name", "") or "")
+    window_name = safe_call(root, "get_name", "") if root is not None else ""
+    root = scope_root(root, scope)
+    window_name = window_name or (safe_call(app, "get_name", "") or "")
     app_name_value = safe_call(app, "get_name", "") or ""
     app_pid = safe_call(app, "get_process_id", -1)
     matches = []
@@ -817,6 +868,23 @@ def _run_wtype(args: list[str]) -> None:
         )
 
 
+def _run_key_spec(spec: str) -> None:
+    """Send one key or a chord such as ctrl+l / alt+Left / ctrl+shift+t."""
+    parts = [part.strip() for part in str(spec).split("+") if part.strip()]
+    if not parts:
+        raise BridgeError("invalid_key", "La tecla está vacía")
+    if len(parts) == 1:
+        _run_wtype(["-k", parts[0]])
+        return
+    args: list[str] = []
+    for modifier in parts[:-1]:
+        args.extend(["-M", modifier])
+    args.extend(["-k", parts[-1]])
+    for modifier in reversed(parts[:-1]):
+        args.extend(["-m", modifier])
+    _run_wtype(args)
+
+
 def _is_focused(node) -> bool:
     try:
         return bool(node.get_state_set().contains(Atspi.StateType.FOCUSED))
@@ -824,9 +892,9 @@ def _is_focused(node) -> bool:
         return False
 
 
-def focus_node(node, max_tabs: int = 24) -> dict:
+def focus_node(node, max_tabs: int = 8) -> dict:
     # A combobox may not be focusable itself; its child toggle button is.
-    target, _ = node_actions_or_child(node)
+    target, actions = node_actions_or_child(node)
     if target is not node:
         node = target
     if _is_focused(node):
@@ -839,6 +907,20 @@ def focus_node(node, max_tabs: int = 24) -> dict:
                 return {"focused": True, "tabs": 0, "method": "grab"}
     except Exception:
         pass
+    # Firefox/Chromium text fields often reject grab_focus but expose an
+    # "activate"/"click" action that focuses them. Try it before tabbing:
+    # 24 tab presses used to cost ~4 s and still failed.
+    if role_of(node) in ("textbox", "combobox", "search box"):
+        for index, name in enumerate(actions):
+            if name.lower() not in ("activate", "click", "press"):
+                continue
+            try:
+                if node.do_action(index):
+                    time.sleep(0.08)
+                    if _is_focused(node):
+                        return {"focused": True, "tabs": 0, "method": "action"}
+            except Exception:
+                continue
     try:
         if not node.get_state_set().contains(Atspi.StateType.FOCUSABLE):
             raise BridgeError(
@@ -851,7 +933,7 @@ def focus_node(node, max_tabs: int = 24) -> dict:
         pass
     for tab in range(1, max_tabs + 1):
         _run_wtype(["-k", "Tab"])
-        time.sleep(0.12)
+        time.sleep(0.1)
         if _is_focused(node):
             return {"focused": True, "tabs": tab, "method": "tab"}
     raise BridgeError(
@@ -912,7 +994,7 @@ def op_press(params: dict) -> dict:
         record = resolve_ref(ref)
         focus = focus_node(record["node"])
     for key in keys:
-        _run_wtype(["-k", str(key)])
+        _run_key_spec(str(key))
         time.sleep(0.06)
     CACHE.clear()
     return {"ok": True, "keys": keys, "focus": focus, "sid": SID}
@@ -1160,6 +1242,179 @@ def op_scroll(params: dict) -> dict:
     return {"ok": True, "direction": direction, "amount": amount, "focus": focus, "sid": SID}
 
 
+def _find_url_bar(root):
+    if root is None:
+        return None
+    queue = [(root, 0)]
+    while queue:
+        node, depth = queue.pop(0)
+        if node is None or depth > 8:
+            continue
+        try:
+            attrs = node.get_attributes() or {}
+        except Exception:
+            attrs = {}
+        if attrs.get("id") in ("urlbar-input", "omnibox"):
+            return node
+        role = role_of(node)
+        name = (safe_call(node, "get_name", "") or "").lower()
+        haystack = f"{name} {attrs.get('class', '')}".lower()
+        if role in ("combobox", "textbox") and any(
+            hint in haystack
+            for hint in (
+                "address",
+                "dirección",
+                "search with google",
+                "buscar con google",
+                "omnibox",
+            )
+        ):
+            return node
+        try:
+            count = node.get_child_count()
+        except Exception:
+            continue
+        for index in range(count):
+            child = node.get_child_at_index(index)
+            if child is not None:
+                queue.append((child, depth + 1))
+    return None
+
+
+def _clipboard_types() -> list[str]:
+    try:
+        proc = subprocess.run(
+            ["wl-paste", "--list-types"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            env=os.environ.copy(),
+        )
+        if proc.returncode != 0:
+            return []
+        return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    except Exception:
+        return []
+
+
+def _clipboard_text() -> str:
+    try:
+        proc = subprocess.run(
+            ["wl-paste", "-n"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            env=os.environ.copy(),
+        )
+        return proc.stdout if proc.returncode == 0 else ""
+    except Exception:
+        return ""
+
+
+def _clipboard_write(text: str) -> None:
+    try:
+        subprocess.run(
+            ["wl-copy"],
+            input=text,
+            text=True,
+            timeout=2,
+            env=os.environ.copy(),
+        )
+    except Exception:
+        pass
+
+
+def _valid_url(value: str) -> str | None:
+    candidate = value.strip()
+    if not candidate:
+        return None
+    if candidate.startswith(("http://", "https://")):
+        return candidate
+    return None
+
+
+def op_navigate(params: dict) -> dict:
+    url = _valid_url(str(params.get("url", "")))
+    if url is None:
+        raise BridgeError("invalid_url", "La URL debe empezar por http:// o https://")
+    if params.get("new_tab"):
+        _run_key_spec("ctrl+t")
+        time.sleep(0.25)
+    types = _clipboard_types()
+    previous = None
+    # Only preserve plain-text clipboards; rich or image content cannot be
+    # restored faithfully.
+    if types and all(item.startswith("text/") for item in types):
+        previous = _clipboard_text()
+    method = "wtype"
+    # Pasting is faster than typing and avoids Chrome omnibox autocomplete
+    # eating characters such as "/?" when the domain is in history.
+    if shutil.which("wl-copy") and shutil.which("wl-paste"):
+        _clipboard_write(url)
+        _run_key_spec("ctrl+l")
+        time.sleep(0.15)
+        _run_key_spec("ctrl+v")
+        time.sleep(0.2)
+        _run_key_spec("Return")
+        method = "clipboard"
+        time.sleep(0.35)
+        if previous is not None:
+            _clipboard_write(previous)
+    else:
+        _run_key_spec("ctrl+l")
+        time.sleep(0.15)
+        _run_wtype(["--", url])
+        time.sleep(0.1)
+        _run_key_spec("Return")
+    CACHE.clear()
+    return {
+        "ok": True,
+        "url": url,
+        "new_tab": bool(params.get("new_tab")),
+        "method": method,
+        "sid": SID,
+    }
+
+
+def op_url(params: dict) -> dict:
+    pid = params.get("pid")
+    app_name = params.get("app")
+    window_title = params.get("window")
+    app = find_app_ready(pid if isinstance(pid, int) else None, app_name)
+    if app is None:
+        raise BridgeError(
+            "no_accessibility",
+            f"Ninguna aplicación AT-SPI coincide con pid={pid} nombre={app_name}",
+        )
+    root = find_window(app, window_title)
+    bar = _find_url_bar(root)
+    direct = _valid_url(read_text(bar, 2000).strip()) if bar is not None else None
+    if direct:
+        return {"url": direct, "method": "atspi", "sid": SID}
+
+    types = _clipboard_types()
+    previous = None
+    # Only preserve plain-text clipboards; rich or image content cannot be
+    # restored faithfully, so it is better to leave the new URL in place.
+    if types and all(item.startswith("text/") for item in types):
+        previous = _clipboard_text()
+    _run_key_spec("ctrl+l")
+    time.sleep(0.15)
+    _run_key_spec("ctrl+c")
+    time.sleep(0.25)
+    copied = _clipboard_text().strip()
+    _run_key_spec("Escape")
+    url = _valid_url(copied)
+    if previous is not None:
+        _clipboard_write(previous)
+    if url is None:
+        raise BridgeError(
+            "url_unavailable",
+            "No se pudo leer una URL completa de la barra de direcciones",
+        )
+    return {"url": url, "method": "clipboard", "sid": SID}
+
+
 def op_ping(_params: dict) -> dict:
     return {
         "ok": True,
@@ -1184,6 +1439,8 @@ def dispatch(op: str, params: dict) -> dict:
         "type": op_type,
         "select": op_select,
         "scroll": op_scroll,
+        "navigate": op_navigate,
+        "url": op_url,
         "ping": op_ping,
     }
     handler = handlers.get(op)

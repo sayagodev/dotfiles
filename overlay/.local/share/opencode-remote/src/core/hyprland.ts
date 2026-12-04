@@ -209,6 +209,23 @@ async function dispatch(expression: string): Promise<void> {
 
 export async function focusWindow(selector: string): Promise<string> {
   const resolved = await resolveSelector(selector);
+  const windows = await getWindows();
+  let target: HyprWindow | undefined;
+  if (resolved.startsWith("address:")) {
+    const address = resolved.slice("address:".length);
+    target = windows.find((window) => window.address === address);
+  } else if (resolved.startsWith("class:")) {
+    const pattern = resolved.slice("class:".length).replace(/^\^|\$$/g, "").toLowerCase();
+    target = windows.find((window) => (window.class ?? "").toLowerCase() === pattern);
+  } else if (resolved.startsWith("title:")) {
+    const needle = resolved.slice("title:".length).toLowerCase();
+    target = windows.find((window) => (window.title ?? "").toLowerCase().includes(needle));
+  }
+  // focuswindow does not switch workspaces on Hyprland. Without this, opening
+  // a browser on another workspace left the agent inspecting the previous app.
+  if (target?.workspace?.id && target.workspace.id > 0) {
+    await switchWorkspace(target.workspace.id);
+  }
   if (await supportsLua()) {
     await dispatch(`hl.dsp.focus({ window = ${luaString(resolved)} })`);
   } else {

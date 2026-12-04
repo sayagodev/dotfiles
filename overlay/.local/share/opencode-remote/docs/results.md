@@ -7,7 +7,7 @@ Fecha: 2026-12-03. Todos los números se midieron en este equipo con los fixture
 | Comando | Resultado |
 |---|---|
 | `pnpm build` | OK |
-| `node test/ui-e2e.mjs` | **34/34 checks**, 45 llamadas MCP, 8.5 s, 2 capturas (solo fallback explícito), 0 procesos huérfanos |
+| `node test/ui-e2e.mjs` | **35/35 checks**, 2 capturas (solo fallback explícito), 0 procesos huérfanos |
 | `node test/ui-stress.mjs` | **16/16 checks**, recuperación de sidecar y navegador, refs obsoletas, app cerrada, memoria 149 MB, 0 huérfanos |
 | `node test/baseline.mjs` | Comparación completa; ver tablas |
 | `node test/playwright-locators.mjs` | OK; `getByRole`, `getByLabel`, `getByText`, `ariaSnapshot`, eventos de navegación |
@@ -136,7 +136,55 @@ El segundo agente respondió `ok — 10 pasos` y el estado final se verificó po
 
 `assert_text` dentro de un lote ahora reintenta hasta `timeout_ms` (1 s por defecto) en vez de fallar en la primera lectura; el agente detectó esa carrera en una prueba real y quedó corregida.
 
-Además, el servidor que usa el agente quedó en **batch-only** (`LING_UI_BATCH_ONLY=1`): las 4 herramientas de acción suelta no se registran y solo quedan 10 herramientas `ui`. Una prueba directa de ese modo confirmó `tools=10`, `hidden=4` y un batch nativo de 5 pasos correcto. Para depurar manualmente se puede arrancar con `LING_UI_BATCH_ONLY=0`.
+Además, el servidor que usa el agente quedó en **batch-only** (`LING_UI_BATCH_ONLY=1`): las 4 herramientas de acción suelta no se registran y quedan 12 herramientas `ui` (se añadieron `open_app` y `get_url`). Una prueba directa de ese modo confirmó `tools=12`, `hidden=4` y un batch nativo de 5 pasos correcto. Para depurar manualmente se puede arrancar con `LING_UI_BATCH_ONLY=0`.
+
+## Prueba real del prompt completo (Firefox)
+
+Prompt original: abrir Firefox, entrar a YouTube, buscar y reproducir una canción de 茄子蛋, abrir otra pestaña, entrar a X, entrar a Guardados y devolver el link del primer tweet.
+
+| Métrica | Antes (log del usuario) | Después (optimizado) |
+|---|---:|---:|
+| Llamadas de herramientas | **48** | **12** |
+| Duración total | **685.4 s** | **47.4 s** |
+| Texto devuelto por herramientas | decenas de KB (inspect de 16–51 KB) | **9.1 KB** |
+| Capturas | 0 | **0** |
+| Resultado | link correcto | **link correcto** |
+| Errores | 1 (`focus_failed`) | **0** |
+
+Desglose del después: 5 `execute_ui_actions`, 4 `shell` (una de descubrimiento, yt-dlp y dos verificaciones `playerctl`), 1 `open_app`, 1 `inspect_ui` y 1 `execute` de Code Mode. Una iteración intermedia quedó en 17 llamadas/86.4 s; al corregir `press` con arrays, `select_tab` nativo y añadir la receta `k` para YouTube, la definitiva bajó a 12/47.4 s.
+
+Causas del antes:
+
+- `inspect_ui` devolvía el chrome completo de Firefox (menús, bookmarks, toolbar) y documentos de todas las pestañas: 16–51 KB por llamada.
+- Cada elemento repetía `app`, `pid` y `window`; los `states` comunes ocupaban la mayor parte del payload.
+- No había navegación nativa: abrir una URL costaba shell + `sleep` + `wayland_key` + `wayland_type_text` + `Return`.
+- No había lectura de URL: para el link del tweet abrió el menú `...`, buscó "Copiar enlace", falló, volvió atrás y repitió.
+- `type` intentaba 24 tabulaciones (4 s) antes de caer a click + type.
+- Siete `shell sleep` y 12 `find` separados: cada ronda extra de modelo cuesta 10–20 s.
+
+Cambios que explican el después:
+
+- `scope:"auto"` recorre solo el `document web` con estado `SHOWING` de la pestaña activa.
+- Elementos compactos: sin `app/pid/window` repetidos y sin `actions` en inspect/find.
+- `navigate` nativo con Ctrl+L + pegado + Return y espera de título (1.5–4 s).
+- `press` con acordes (`ctrl+t`, `ctrl+w`, `alt+Left`) dentro del lote.
+- `get_url` lee la barra de direcciones y usa el portapapeles como respaldo, restaurando el texto previo.
+- `read_value` prioriza el texto editable sobre el nombre del combobox; `type` prueba la acción de foco antes de tabular.
+
+## Firefox vs Chrome (misma tarea web)
+
+| Prueba | Firefox | Google Chrome |
+|---|---:|---:|
+| `inspect_ui` de la página de resultados de YouTube | 30 elementos, 2.8 KB, 337 ms | 30 elementos, 2.3 KB, 311 ms |
+| `find` de los enlaces del vídeo | 2 coincidencias, ~740 ms | 2 coincidencias, 961 ms |
+| Navegación nativa (`example.org`, 4 pasos en un lote) | 2 llamadas, **3.4 s** | 2 llamadas, **5.5 s** |
+| Sesión de X | Sí (sesión real del usuario) | No: `x.com/i/bookmarks` redirige al onboarding/login |
+
+Chrome expone un árbol AT-SPI algo más pequeño y limpio para YouTube, pero el coste de abrir una ventana nueva y navegar fue mayor en esta máquina (5.5 s vs 3.4 s). La diferencia importante es de sesión: el perfil de Chrome no tiene la sesión de X, así que el flujo completo de Guardados se valida en Firefox. Si se inicia sesión en X desde Chrome, el mismo batch `navigate → find → click → get_url` aplica sin cambios.
+
+La prueba de Chrome usó `google-chrome`; el alias `chrome` se resuelve ahora a `google-chrome` para evitar un error de lista permitida y un reintento.
+
+Prueba real de Chrome (solo YouTube): **63 s, 13 llamadas**, vídeo `浪子回頭 Back Here Again` reproducido y verificado con `playerctl` (Playing) y un stream de audio de Chromium en PipeWire. Gastó una captura de más porque los controles "Pausar/Reproducir" no estaban expuestos; la regla nueva prohíbe capturar si `playerctl`/`pactl` ya confirman la reproducción. No se probó Guardados en Chrome porque el perfil no tiene sesión de X.
 
 ## Pruebas en apps reales (autorizadas por el usuario)
 
@@ -153,7 +201,7 @@ No se enviaron mensajes, no se publicó nada y no se borraron archivos. La búsq
 
 ## Tasa de éxito y errores
 
-- E2E: **34/34** checks; 2 errores esperados (guardia sensible y stale ref), el servidor siguió funcionando.
+- E2E: **35/35** checks; 2 errores esperados (guardia sensible y stale ref), el servidor siguió funcionando.
 - Estrés: **16/16**; sidecar matado y recuperado, navegador matado y relanzado, app cerrada, refs viejas rechazadas, memoria 149 MB, 0 procesos huérfanos.
 - Suite histórica: OK; no se rompieron `hypr`, `wayland` ni `playwright`.
 - Baseline por defecto: 0/1 en la búsqueda global; workaround 1/1.

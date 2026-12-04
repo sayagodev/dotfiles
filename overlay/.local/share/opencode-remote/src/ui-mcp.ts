@@ -72,6 +72,12 @@ const inspectShape = {
     .enum(["interactive", "aria", "all"])
     .optional()
     .describe("interactive: solo controles; aria: ariaSnapshot de Playwright; all: incluye contexto."),
+  scope: z
+    .enum(["auto", "content", "chrome", "all"])
+    .optional()
+    .describe(
+      "auto: en navegadores inspecciona solo la pestaña visible (sin menús ni otras pestañas); all: todo el árbol.",
+    ),
 };
 
 const findShape = {
@@ -82,6 +88,10 @@ const findShape = {
   value: z.string().optional().describe("Valor actual del control."),
   max_results: z.number().int().min(1).max(30).optional(),
   refresh: z.boolean().optional(),
+  scope: z
+    .enum(["auto", "content", "chrome", "all"])
+    .optional()
+    .describe("auto: solo la pestaña visible en navegadores; all: incluye chrome del navegador."),
 };
 
 const regionShape = {
@@ -99,8 +109,8 @@ async function main(): Promise<void> {
     { name: "ling-ui", version: VERSION },
     {
       instructions: BATCH_ONLY
-        ? "Router de automatización semántica de Ling en MODO BATCH-ONLY. Las herramientas de acción suelta (click_ui_element, type_into_element, select_ui_element, scroll_ui_element) NO están registradas. Toda acción debe ejecutarse con execute_ui_actions, incluso si es un solo paso. Orden: get_active_window o inspect_ui; find_ui_element/inspect_ui para obtener refs; execute_ui_actions con find/type/select/check/click/wait_for_text/assert_text; verifica con get_element_state o assert_*. Usa capture_screenshot e inspect_visual_region SOLO cuando inspect_ui devuelva route=visual, cuando el usuario pida una captura o no haya información semántica. No captures tras cada clic. Reinspecciona si stale_ref. No ejecutes acciones sensibles sin confirm:true."
-        : "Router de automatización semántica de Ling. Orden obligatorio: 1) get_active_window o inspect_ui/inspect_ui target=browser; 2) si la tarea tiene 2 o más acciones, usa execute_ui_actions en UNA sola llamada (find/type/select/check/click/wait_for_text/assert_text); no encadenes find_ui_element + click_ui_element + type_into_element por separado, eso multiplica latencia y tokens; 3) usa herramientas sueltas solo para una acción única o para diagnosticar un fallo; 4) verifica con get_element_state o pasos assert_* del lote. Usa capture_screenshot e inspect_visual_region SOLO cuando inspect_ui devuelva route=visual, cuando el usuario pida una captura, o cuando la información semántica no permita identificar el elemento. No captures pantalla tras cada clic. Las referencias caducan al navegar, cambiar de pestaña o cerrar la aplicación: reinspecciona si recibes stale_ref. No ejecutes compras, publicaciones, envíos, borrados ni cierres sin confirm:true.",
+        ? "Router de automatización semántica de Ling en MODO BATCH-ONLY. Las herramientas de acción suelta (click_ui_element, type_into_element, select_ui_element, scroll_ui_element) NO están registradas. Toda acción debe ejecutarse con execute_ui_actions, incluso si es un solo paso. No explores el entorno con shell (which, ls, hypr_get_windows) ni listes recursos/modelos antes de actuar: si la app o URL ya se conoce, empieza con open_app o execute_ui_actions. Flujo óptimo: 1) para una tarea web conocida no inspecciones primero: usa open_app con la URL o un paso navigate; 2) agrupa el flujo completo en un solo execute_ui_actions (navigate, find con use_first, click, press ctrl+t, get_url, assert_text); 3) en Firefox/Chrome nativos navigate abre la URL y espera el cambio de título; 4) para el enlace de una página usa get_url, no abras menús ni vuelvas atrás; 5) si no sabes la estructura, find_ui_element con nombre/rol concreto antes de inspect_ui; inspect_ui solo devuelve la pestaña visible por defecto (scope=auto); 6) no uses shell sleep: navigate/wait_for_text ya esperan; 7) usa press con ctrl+l, ctrl+t, ctrl+w, alt+Left en lugar de herramientas sueltas; 8) en YouTube pulsa k para reproducir/pausar y verifica con playerctl/pactl. Usa capture_screenshot e inspect_visual_region SOLO cuando inspect_ui devuelva route=visual, cuando el usuario pida una captura o no haya información semántica. No captures tras cada clic. Reinspecciona si stale_ref. No ejecutes acciones sensibles sin confirm:true."
+        : "Router de automatización semántica de Ling. Orden obligatorio: 1) get_active_window o inspect_ui/inspect_ui target=browser; 2) si la tarea tiene 2 o más acciones, usa execute_ui_actions en UNA sola llamada (open_app/navigate/find/type/select/check/click/press/get_url/wait_for_text/assert_text); no encadenes find_ui_element + click_ui_element + type_into_element por separado, eso multiplica latencia y tokens; 3) usa herramientas sueltas solo para una acción única o para diagnosticar un fallo; 4) verifica con get_element_state o pasos assert_* del lote. Para web usa navigate y get_url; no uses shell sleeps. Usa capture_screenshot e inspect_visual_region SOLO cuando inspect_ui devuelva route=visual, cuando el usuario pida una captura, o cuando la información semántica no permita identificar el elemento. No captures pantalla tras cada clic. Las referencias caducan al navegar, cambiar de pestaña o cerrar la aplicación: reinspecciona si recibes stale_ref. No ejecutes compras, publicaciones, envíos, borrados ni cierres sin confirm:true.",
     },
   );
 
@@ -123,6 +133,7 @@ async function main(): Promise<void> {
             includeText: input.include_text,
             refresh: input.refresh,
             mode: input.mode,
+            scope: input.scope,
           }),
         );
       } catch (error: unknown) {
@@ -151,6 +162,7 @@ async function main(): Promise<void> {
             value: input.value,
             maxResults: input.max_results,
             refresh: input.refresh,
+            scope: input.scope,
           }),
         );
       } catch (error: unknown) {
@@ -216,6 +228,53 @@ async function main(): Promise<void> {
             since: input.since,
             waitMs: input.wait_ms,
             limit: input.limit,
+          }),
+        );
+      } catch (error: unknown) {
+        return errorResult(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "open_app",
+    {
+      title: "Abrir una aplicación o una URL",
+      description:
+        "Abre una app de la lista permitida y, si es un navegador, le pasa la URL en la misma llamada. Evita el shell manual y los sleeps. La URL solo acepta http/https.",
+      inputSchema: {
+        app: z.string().min(1).describe("firefox, chromium, kitty, code..."),
+        url: z
+          .string()
+          .optional()
+          .describe("URL http/https para abrir en el navegador (solo firefox/chromium)."),
+      },
+    },
+    async ({ app, url }) => {
+      try {
+        return textResult(await router.openApp(app, url));
+      } catch (error: unknown) {
+        return errorResult(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_url",
+    {
+      title: "URL actual del navegador",
+      description:
+        "Devuelve la URL de la pestaña activa del Chromium gestionado o, en Firefox/Chrome nativos, lee la barra de direcciones (y usa el portapapeles si está recortada). Es la forma correcta de obtener el enlace de un tweet/página.",
+      inputSchema: {
+        ...targetShape,
+      },
+    },
+    async ({ target, window }) => {
+      try {
+        return textResult(
+          await router.getUrl({
+            target: target as UiTarget | undefined,
+            window,
           }),
         );
       } catch (error: unknown) {
@@ -333,7 +392,7 @@ async function main(): Promise<void> {
     {
       title: "Ejecutar una secuencia semántica",
       description:
-        "Ejecuta varios pasos en una sola llamada: navigate, inspect, find, click, type, select, scroll, press, check, wait_for_text, assert_text, assert_value, new_tab, select_tab, close_tab. Se detiene al primer error por defecto. Devuelve resultados estructurados por paso. No captura pantalla salvo allow_visual explícito.",
+        "Ejecuta varios pasos en una sola llamada: open_app, navigate (Chromium gestionado o Firefox/Chrome nativo), inspect, find, click, type, select, scroll, press (acepta ctrl+l, ctrl+t, alt+Left), check, get_url, wait_for_text, assert_text, assert_value, new_tab, select_tab, close_tab. find con use_first deja el ref listo para click/type. Se detiene al primer error por defecto. Devuelve resultados estructurados por paso. No captura pantalla salvo allow_visual explícito.",
       inputSchema: {
         actions: z
           .array(z.record(z.string(), z.unknown()))
@@ -493,6 +552,10 @@ async function main(): Promise<void> {
     if (closing) return;
     closing = true;
     await router.stop().catch(() => {});
+    // Give the client a moment to read the last response before the process
+    // exits. `opencode mcp list` closes stdin right after initialize and used
+    // to report this server as failed because exit(0) raced with stdout.
+    await new Promise((resolve) => setTimeout(resolve, 120));
     process.exit(0);
   };
   transport.onclose = () => {

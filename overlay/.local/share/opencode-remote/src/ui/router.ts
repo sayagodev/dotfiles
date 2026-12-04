@@ -10,6 +10,7 @@ import {
   runCommand,
 } from "../core/hyprland.js";
 import type { NormalizedWindow } from "../core/types.js";
+import { openApp as openAppCore } from "../core/apps.js";
 import { AtspiClient, BridgeError } from "./atspi-client.js";
 import { BrowserManager } from "./browser.js";
 import { HyprEvents } from "./hypr-events.js";
@@ -32,6 +33,37 @@ import type {
 
 const CACHE_TTL_MS = 1500;
 const require = createRequire(import.meta.url);
+
+const BROWSER_CLASS_HINTS = [
+  "firefox",
+  "librewolf",
+  "chromium",
+  "chrome",
+  "google-chrome",
+  "brave",
+  "edge",
+  "vivaldi",
+  "opera",
+  "zen",
+];
+
+function isBrowserClass(value: string): boolean {
+  const normalized = value.toLowerCase();
+  return BROWSER_CLASS_HINTS.some((hint) => normalized.includes(hint));
+}
+
+function sameApp(name: string, window: NormalizedWindow): boolean {
+  const app = name.toLowerCase();
+  const cls = window.class.toLowerCase();
+  const aliases: Record<string, string[]> = {
+    firefox: ["firefox", "librewolf"],
+    chromium: ["chromium", "chrome", "google-chrome"],
+    "google-chrome": ["google-chrome", "chrome", "chromium"],
+    nautilus: ["nautilus", "org.gnome.nautilus"],
+    code: ["code", "visual studio code"],
+  };
+  return (aliases[app] ?? [app]).some((hint) => cls.includes(hint));
+}
 
 const SENSITIVE =
   /\b(delete|eliminar|borrar|remove|quitar|purchase|comprar|pay|pagar|publish|publicar|send|enviar|confirm|confirmar|transfer|transferir|close|cerrar|drop|truncate)\b/i;
@@ -67,18 +99,34 @@ function batchElement(element: UiElement): UiElement {
   };
 }
 
-function compactNativeElement(
-  element: UiElement,
-  sid: string,
-  app: { name: string; pid: number },
-  window: string,
-): UiElement {
+const KEEP_STATES = new Set(["checked", "selected", "focused", "expanded", "editable", "defunct"]);
+
+function compactText(value: unknown, cap = 160): string {
+  return String(value ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, cap);
+}
+
+function compactNativeElement(element: UiElement, sid: string): UiElement {
+  const states = (element.states ?? []).filter((state) => KEEP_STATES.has(state));
+  const disabled =
+    element.disabled === true ||
+    (element.states !== undefined &&
+      !element.states.includes("sensitive") &&
+      !["window", "frame", "label", "document web"].includes(element.role));
+  const value =
+    typeof element.value === "string" ? compactText(element.value) : element.value;
   return {
-    ...element,
     ref: `a${sid}:${element.ref}`,
-    app: app.name,
-    pid: app.pid,
-    window: window || app.name,
+    role: element.role,
+    name: compactText(element.name),
+    ...(element.label ? { label: compactText(element.label) } : {}),
+    ...(value !== undefined ? { value } : {}),
+    ...(element.text ? { text: compactText(element.text, 240) } : {}),
+    ...(states.length > 0 ? { states } : {}),
+    ...(disabled ? { disabled: true } : {}),
+    ...(element.checked !== undefined ? { checked: element.checked } : {}),
   };
 }
 
@@ -215,6 +263,7 @@ export class UiRouter {
     includeText?: boolean;
     refresh?: boolean;
     mode?: "interactive" | "aria" | "all";
+    scope?: "auto" | "content" | "chrome" | "all";
   } = {}): Promise<UiSnapshot> {
     const started = Date.now();
     const target = options.target ?? "active";
@@ -222,6 +271,7 @@ export class UiRouter {
     const maxDepth = Math.min(Math.max(options.maxDepth ?? 16, 1), 24);
     const includeText = options.includeText ?? false;
     const mode = options.mode ?? "interactive";
+    const scope = options.scope ?? "auto";
 
     let window: NormalizedWindow | undefined;
     if (target !== "browser") {
@@ -280,7 +330,7 @@ export class UiRouter {
     }
 
     const active = window as NormalizedWindow;
-    const key = `atspi:${active.address}:${active.title}:${maxElements}:${maxDepth}:${includeText}:${mode}:${this.generation}`;
+    const key = `atspi:${active.address}:${active.title}:${maxElements}:${maxDepth}:${includeText}:${mode}:${scope}:${this.generation}`;
     if (!options.refresh) {
       const cached = this.cacheGet(key);
       if (cached) return { ...cached, ms: Date.now() - started };
@@ -295,9 +345,10 @@ export class UiRouter {
         include_text: includeText,
         include_context: mode !== "interactive",
         refresh: options.refresh ?? false,
+        scope,
       });
       const elements = result.elements.map((element) =>
-        compactNativeElement(element as UiElement, result.sid, result.app, result.window),
+        compactNativeElement(element as UiElement, result.sid),
       );
       const snapshot: UiSnapshot = {
         route: "atspi",
@@ -341,9 +392,11 @@ export class UiRouter {
     value?: string;
     maxResults?: number;
     refresh?: boolean;
+    scope?: "auto" | "content" | "chrome" | "all";
   }): Promise<UiSnapshot> {
     const started = Date.now();
     const target = options.target ?? "active";
+    const scope = options.scope ?? "auto";
     let window: NormalizedWindow | undefined;
     if (target !== "browser") {
       window = await this.resolveWindow({ window: options.window, target });
@@ -357,6 +410,7 @@ export class UiRouter {
       options.text ?? "",
       options.value ?? "",
       maxResults,
+      scope,
     ].join("|");
     const key = `${route}:find:${window?.address ?? "web"}:${query}:${this.generation}`;
     if (!options.refresh) {
@@ -404,9 +458,10 @@ export class UiRouter {
         max_results: maxResults,
         max_nodes: 2200,
         max_depth: 16,
+        scope,
       });
       const elements = result.matches.map((element) =>
-        compactNativeElement(element as UiElement, result.sid, result.app, result.window),
+        compactNativeElement(element as UiElement, result.sid),
       );
       const snapshot: UiSnapshot = {
         route: "atspi",
@@ -839,6 +894,153 @@ export class UiRouter {
     return result;
   }
 
+  private validateUrl(url: string): string {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new BridgeError("invalid_url", `URL inválida: ${url}`);
+    }
+    if (!["http:", "https:"].includes(parsed.protocol)) {
+      throw new BridgeError(
+        "blocked_url",
+        `Protocolo no permitido: ${parsed.protocol}. Usa http o https.`,
+      );
+    }
+    return parsed.toString();
+  }
+
+  async navigateNative(
+    url: string,
+    options: { newTab?: boolean; window?: string } = {},
+  ): Promise<{
+    url: string;
+    title: string;
+    changed: boolean;
+    route: UiRoute;
+    window: NormalizedWindow;
+  }> {
+    const targetUrl = this.validateUrl(url);
+    const window = options.window
+      ? await this.resolveWindow({ window: options.window })
+      : await this.activeWindow();
+    if (!window) {
+      throw new BridgeError("no_active_window", "No hay una ventana activa para navegar");
+    }
+    if (!isBrowserClass(window.class)) {
+      throw new BridgeError(
+        "not_browser",
+        `La ventana activa no es un navegador (${window.class}). Usa open_app firefox primero.`,
+      );
+    }
+    await focusWindow(`address:${window.address}`);
+    await sleep(60);
+    const beforeTitle = window.title;
+    await this.atspi.navigate(targetUrl, options.newTab ?? false);
+    this.invalidate(`navigate-native:${targetUrl}`);
+
+    const started = Date.now();
+    let current = window;
+    let changed = false;
+    if (options.newTab) await sleep(450);
+    while (Date.now() - started < 2500) {
+      await sleep(180);
+      const windows = (await getWindows()).map(normalizeWindow);
+      const next =
+        windows.find((candidate) => candidate.address === window.address) ??
+        windows.find(
+          (candidate) => candidate.pid === window.pid && isBrowserClass(candidate.class),
+        );
+      if (!next) break;
+      current = next;
+      const title = next.title.toLowerCase();
+      const newTabTitle =
+        title.includes("new tab") ||
+        title.includes("nueva pestaña") ||
+        title.includes("nueva tab");
+      if (next.title !== beforeTitle && !newTabTitle) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) await sleep(250);
+    this.preferredTarget = "active";
+    return {
+      url: targetUrl,
+      title: current.title,
+      changed,
+      route: "atspi",
+      window: current,
+    };
+  }
+
+  async getUrl(
+    options: { target?: UiTarget; window?: string } = {},
+  ): Promise<{
+    url: string;
+    route: UiRoute;
+    method: string;
+    title?: string;
+    window?: NormalizedWindow;
+  }> {
+    const target = options.target ?? this.preferredTarget;
+    if (target === "browser" || (target === "active" && (await this.isActiveWeb()))) {
+      const current = await this.browser.currentUrl();
+      return { url: current.url, route: "web", method: "playwright", title: current.title };
+    }
+    const window = options.window
+      ? await this.resolveWindow({ window: options.window })
+      : await this.activeWindow();
+    if (!window) {
+      throw new BridgeError("no_active_window", "No hay una ventana activa");
+    }
+    if (!isBrowserClass(window.class)) {
+      throw new BridgeError(
+        "not_browser",
+        `La ventana activa no es un navegador (${window.class})`,
+      );
+    }
+    await focusWindow(`address:${window.address}`);
+    await sleep(60);
+    const result = await this.atspi.url({
+      pid: window.pid,
+      window: window.title,
+    });
+    return {
+      url: result.url,
+      route: "atspi",
+      method: result.method,
+      title: window.title,
+      window,
+    };
+  }
+
+  async openApp(
+    name: string,
+    url?: string,
+  ): Promise<{
+    app: string;
+    pid: number;
+    command: string[];
+    window: NormalizedWindow | null;
+  }> {
+    const targetUrl = url ? this.validateUrl(url) : undefined;
+    const result = await openAppCore(name, targetUrl ? [targetUrl] : []);
+    let window: NormalizedWindow | null = null;
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      await sleep(200);
+      const windows = (await getWindows()).map(normalizeWindow);
+      window = windows.find((candidate) => sameApp(name, candidate)) ?? null;
+      if (window) break;
+    }
+    if (window) {
+      await focusWindow(`address:${window.address}`).catch(() => {});
+      await sleep(80);
+    }
+    return { app: name, pid: result.pid, command: result.command, window };
+  }
+
   async selectTab(index: number): Promise<{ tab: number; url: string; title: string }> {
     const result = await this.browser.selectTab(index);
     this.invalidate(`selecttab:${index}`);
@@ -944,7 +1146,9 @@ export class UiRouter {
     }
     const deadline = Date.now() + effective;
     while (Date.now() < deadline) {
-      const snapshot = await this.find({ text, target, maxResults: 3 });
+      // Force a fresh scan: the inspection cache is 1.5 s and would hide the
+      // text that appeared right after the click.
+      const snapshot = await this.find({ text, target, maxResults: 3, refresh: true });
       if (snapshot.elements.length > 0) {
         return { found: true, route: snapshot.route };
       }
@@ -993,29 +1197,133 @@ export class UiRouter {
         let result: UiStepResult = { index, op, ok: true, ms: 0 };
         switch (op) {
           case "navigate": {
-            const nav = await this.navigateWeb(String(step.url ?? ""), Boolean(step.new_tab));
-            routeHint = "browser";
-            result = { ...result, route: "web", ...nav };
+            const explicitTarget = step.target as UiTarget | undefined;
+            const windowSelector = typeof step.window === "string" ? step.window : undefined;
+            const active = await this.activeWindow().catch(() => null);
+            const managedActive = active
+              ? await this.browser.isManagedWindow(active).catch(() => false)
+              : false;
+            const useManaged =
+              explicitTarget === "browser" ||
+              (explicitTarget !== "active" && !windowSelector && managedActive);
+            if (useManaged) {
+              const nav = await this.navigateWeb(String(step.url ?? ""), Boolean(step.new_tab));
+              routeHint = "browser";
+              result = { ...result, route: "web", ...nav };
+            } else {
+              const nav = await this.navigateNative(String(step.url ?? ""), {
+                newTab: Boolean(step.new_tab),
+                window: windowSelector,
+              });
+              routeHint = "active";
+              result = {
+                ...result,
+                route: "atspi",
+                url: nav.url,
+                title: nav.title,
+                window: `${nav.window.class}: ${nav.window.title}`,
+              };
+            }
+            break;
+          }
+          case "open_app": {
+            const opened = await this.openApp(
+              String(step.app ?? step.name ?? ""),
+              typeof step.url === "string" ? step.url : undefined,
+            );
+            routeHint =
+              opened.window && isBrowserClass(opened.window.class) ? "active" : routeHint;
+            result = {
+              ...result,
+              route: opened.window ? "atspi" : result.route,
+              app: opened.app,
+              pid: opened.pid,
+              window: opened.window?.title,
+            };
+            break;
+          }
+          case "get_url": {
+            const got = await this.getUrl({
+              target:
+                (step.target as UiTarget | undefined) ??
+                (routeHint === "browser" ? "browser" : "active"),
+              window: typeof step.window === "string" ? step.window : undefined,
+            });
+            routeHint = got.route === "web" ? "browser" : "active";
+            result = {
+              ...result,
+              route: got.route,
+              url: got.url,
+              title: got.title,
+              method: got.method,
+              window: got.window ? `${got.window.class}: ${got.window.title}` : undefined,
+            };
             break;
           }
           case "new_tab": {
-            const tab = await this.newTab(
-              typeof step.url === "string" ? step.url : undefined,
-            );
-            routeHint = "browser";
-            result = { ...result, route: "web", ...tab };
+            const active = await this.activeWindow().catch(() => null);
+            const managedActive = active
+              ? await this.browser.isManagedWindow(active).catch(() => false)
+              : false;
+            if (active && !managedActive && isBrowserClass(active.class)) {
+              await this.press(undefined, "ctrl+t");
+              routeHint = "active";
+              result = { ...result, route: "atspi", window: `${active.class}: ${active.title}` };
+            } else {
+              const tab = await this.newTab(
+                typeof step.url === "string" ? step.url : undefined,
+              );
+              routeHint = "browser";
+              result = { ...result, route: "web", ...tab };
+            }
             break;
           }
           case "select_tab": {
-            const tab = await this.selectTab(Number(step.index ?? 0));
-            routeHint = "browser";
-            result = { ...result, route: "web", ...tab };
+            const active = await this.activeWindow().catch(() => null);
+            const managedActive = active
+              ? await this.browser.isManagedWindow(active).catch(() => false)
+              : false;
+            if (active && !managedActive && isBrowserClass(active.class)) {
+              const index = Number(step.index ?? 0);
+              if (!Number.isInteger(index) || index < 0 || index > 7) {
+                throw new BridgeError(
+                  "invalid_tab",
+                  "En un navegador nativo usa index 0-7; se traduce a ctrl+1..ctrl+8.",
+                );
+              }
+              await this.press(undefined, `ctrl+${index + 1}`);
+              routeHint = "active";
+              result = {
+                ...result,
+                route: "atspi",
+                tab: index,
+                window: `${active.class}: ${active.title}`,
+              };
+            } else {
+              const tab = await this.selectTab(Number(step.index ?? 0));
+              routeHint = "browser";
+              result = { ...result, route: "web", ...tab };
+            }
             break;
           }
           case "close_tab": {
-            const tab = await this.closeTab(Number(step.index ?? 0));
-            routeHint = "browser";
-            result = { ...result, route: "web", ...tab };
+            const active = await this.activeWindow().catch(() => null);
+            const managedActive = active
+              ? await this.browser.isManagedWindow(active).catch(() => false)
+              : false;
+            if (active && !managedActive && isBrowserClass(active.class)) {
+              await this.press(undefined, "ctrl+w");
+              routeHint = "active";
+              result = {
+                ...result,
+                route: "atspi",
+                window: `${active.class}: ${active.title}`,
+              };
+            } else {
+              const tab = await this.closeTab(Number(step.index ?? 0));
+              routeHint = "browser";
+              result = { ...result, route: "web", ...tab };
+            }
             break;
           }
           case "inspect": {
@@ -1028,6 +1336,7 @@ export class UiRouter {
               includeText: Boolean(step.include_text),
               mode: step.mode as "interactive" | "aria" | "all" | undefined,
               refresh: Boolean(step.refresh),
+              scope: step.scope as "auto" | "content" | "chrome" | "all" | undefined,
             });
             routeHint = snapshot.route === "web" ? "browser" : "active";
             result = {
@@ -1050,6 +1359,7 @@ export class UiRouter {
               text: typeof step.text === "string" ? step.text : undefined,
               value: typeof step.value === "string" ? step.value : undefined,
               maxResults: typeof step.max_results === "number" ? step.max_results : 5,
+              scope: step.scope as "auto" | "content" | "chrome" | "all" | undefined,
             });
             routeHint = snapshot.route === "web" ? "browser" : "active";
             result = {
@@ -1114,11 +1424,17 @@ export class UiRouter {
           }
           case "press": {
             const ref = typeof step.ref === "string" ? step.ref : lastRef;
+            const key =
+              typeof step.key === "string"
+                ? step.key
+                : Array.isArray(step.keys)
+                  ? step.keys.map(String).join("+")
+                  : "Return";
             if (!ref && routeHint === "browser") {
-              await this.browser.press(undefined, String(step.key ?? "Return"));
+              await this.browser.press(undefined, key);
               result = { ...result, route: "web" };
             } else {
-              const pressed = await this.press(ref, String(step.key ?? "Return"));
+              const pressed = await this.press(ref, key);
               result = { ...result, ...pressed };
             }
             break;
@@ -1135,8 +1451,22 @@ export class UiRouter {
               if (Boolean(current.value) === desired) {
                 result = { ...result, route: "atspi", ref, verified: desired };
               } else {
-                const clicked = await this.click(ref, { confirm: Boolean(options.confirmSensitive) });
-                result = { ...result, ...clicked };
+                await this.click(ref, { confirm: Boolean(options.confirmSensitive) });
+                let verified: boolean | null = null;
+                for (let attempt = 0; attempt < 6; attempt += 1) {
+                  await sleep(80);
+                  const after = await this.getState(ref);
+                  if (Boolean(after.value) === desired) {
+                    verified = true;
+                    break;
+                  }
+                }
+                result = {
+                  ...result,
+                  route: "atspi",
+                  ref,
+                  verified: verified ?? false,
+                };
               }
             }
             break;

@@ -59,8 +59,11 @@ El MCP de Wayland existente escanea el escritorio completo y se corta a 500 nodo
 pnpm install
 pnpm build
 
-node test/ui-e2e.mjs          # 34 checks: nativo, web, pestañas, stale refs, OCR
+node test/ui-e2e.mjs          # 35 checks: nativo, web, pestañas, stale refs, OCR
 node test/ui-stress.mjs       # 16 checks: caídas, recuperación, memoria y procesos
+node test/ui-batch-only.mjs   # 12 tools, 4 ocultas, batch obligatorio
+node test/real-browser.mjs firefox        # open_app + navigate + get_url reales
+node test/real-browser.mjs google-chrome  # misma prueba en Chrome
 node test/baseline.mjs        # medición contra el sistema anterior
 node test/playwright-locators.mjs
 bash test/e2e.sh              # suite histórica del CLI y MCPs existentes
@@ -70,7 +73,7 @@ bash test/e2e.sh              # suite histórica del CLI y MCPs existentes
 
 ### Instalación automática desde dotfiles
 
-El instalador `--only agent` instala las dependencias que falten con `pacman` (`jq`, `grim`, `wtype`, `tesseract`, `tesseract-data-eng`, `imagemagick`, `python`, `python-gobject`, `at-spi2-core`, `chromium`, `kitty`, `tmux`, etc.), compila, crea los envoltorios, configura OpenCode y ejecuta el E2E semántico de 34 checks. Si no hay Node/npm, también los instala.
+El instalador `--only agent` instala las dependencias que falten con `pacman` (`jq`, `grim`, `wtype`, `tesseract`, `tesseract-data-eng`, `imagemagick`, `python`, `python-gobject`, `at-spi2-core`, `chromium`, `kitty`, `tmux`, etc.), compila, crea los envoltorios, configura OpenCode y ejecuta el E2E semántico de 35 checks. Si no hay Node/npm, también los instala.
 
 ```bash
 cd ~/dotfiles
@@ -94,28 +97,30 @@ AGENT_SKIP_E2E=1 ./install.sh --only agent
 
 El E2E abre ventanas de prueba GTK/kitty durante unos segundos y las cierra. Si falla, el instalador deja el log en `~/.local/state/dotfiles/install.log` y muestra el comando exacto para repetirlo.
 
-Los resultados medidos están en [`docs/measurements.json`](docs/measurements.json), [`docs/e2e-results.json`](docs/e2e-results.json), [`docs/app-coverage.json`](docs/app-coverage.json), [`docs/real-apps-e2e.json`](docs/real-apps-e2e.json), [`docs/agent-e2e.json`](docs/agent-e2e.json) y [`docs/agent-batch-e2e.json`](docs/agent-batch-e2e.json). El análisis está en [`docs/audit.md`](docs/audit.md), [`docs/architecture.md`](docs/architecture.md) y [`docs/results.md`](docs/results.md).
+Los resultados medidos están en [`docs/measurements.json`](docs/measurements.json), [`docs/e2e-results.json`](docs/e2e-results.json), [`docs/app-coverage.json`](docs/app-coverage.json), [`docs/real-apps-e2e.json`](docs/real-apps-e2e.json), [`docs/agent-e2e.json`](docs/agent-e2e.json), [`docs/agent-batch-e2e.json`](docs/agent-batch-e2e.json), [`docs/real-prompt-ff.json`](docs/real-prompt-ff.json), [`docs/real-browser-firefox.json`](docs/real-browser-firefox.json) y [`docs/real-browser-google-chrome.json`](docs/real-browser-google-chrome.json). El análisis está en [`docs/audit.md`](docs/audit.md), [`docs/architecture.md`](docs/architecture.md) y [`docs/results.md`](docs/results.md).
 
 ## Herramientas del router (`ui`)
 
 | Herramienta | Uso |
 |---|---|
-| `inspect_ui` | Inspección semántica compacta; elige web o AT-SPI automáticamente |
+| `inspect_ui` | Inspección semántica compacta; elige web o AT-SPI automáticamente. En navegadores usa `scope:"auto"` (solo pestaña visible) |
 | `find_ui_element` | Busca por nombre, rol, texto, etiqueta o valor |
 | `get_element_state` | Estado/valor/texto/acciones de una referencia |
 | `get_active_window` | Ventana activa y ruta recomendada |
 | `get_ui_changes` | Eventos de Hyprland y navegador; `wait_ms` sin polling |
-| `click_ui_element` | Acción accesible del elemento (checkbox/radio → Space) |
-| `type_into_element` | Escribe y verifica en campos de texto (y sliders numéricos) |
-| `select_ui_element` | Selecciona opción por etiqueta o índice |
-| `scroll_ui_element` | Scroll web o nativo por teclado |
-| `execute_ui_actions` | Secuencia completa en una llamada, con errores por paso |
+| `open_app` | Abre una app permitida y, si es navegador, una URL http/https |
+| `get_url` | URL completa de la pestaña activa (AT-SPI + portapapeles) |
+| `click_ui_element` | Acción accesible del elemento (solo modo completo) |
+| `type_into_element` | Escribe y verifica en campos de texto (solo modo completo) |
+| `select_ui_element` | Selecciona opción por etiqueta o índice (solo modo completo) |
+| `scroll_ui_element` | Scroll web o nativo por teclado (solo modo completo) |
+| `execute_ui_actions` | Secuencia completa en una llamada: open_app, navigate, find, click, type, press, get_url, assert... |
 | `navigate_web` | Abre una URL en el Chromium gestionado |
 | `capture_screenshot` | Captura explícita (último recurso) |
 | `inspect_visual_region` | Región + OCR local (último recurso) |
 | `ui_doctor` | Diagnóstico, métricas y memoria |
 
-Cada elemento devuelve `ref`, `role`, `name`, `value`, `states`, `actions` y contexto de app/ventana. Las referencias nativas incluyen la sesión del puente AT-SPI (`a<sid>:eN`); las web incluyen pestaña y snapshot (`w:<tab>:<nonce>:N`). Una referencia obsoleta devuelve `stale_ref` y nunca se reutiliza contra otra ventana.
+Cada elemento devuelve `ref`, `role`, `name`, `value`, estados relevantes y texto acotado; el contexto de app/ventana va una sola vez en la cabecera, no repetido por elemento. Las referencias nativas incluyen la sesión del puente AT-SPI (`a<sid>:eN`); las web incluyen pestaña y snapshot (`w:<tab>:<nonce>:N`). Una referencia obsoleta devuelve `stale_ref` y nunca se reutiliza contra otra ventana.
 
 ### Enrutado
 
@@ -127,6 +132,27 @@ Cada elemento devuelve `ref`, `role`, `name`, `value`, `states`, `actions` y con
 `preferred target` recuerda si la última operación fue web o nativa, de modo que un `execute_ui_actions` posterior a `navigate_web` sigue en el navegador sin repetir `target`.
 
 El servidor que usa OpenCode arranca con `LING_UI_BATCH_ONLY=1`: las herramientas de acción suelta (`click_ui_element`, `type_into_element`, `select_ui_element`, `scroll_ui_element`) no se registran. Toda acción va por `execute_ui_actions`, incluso si es un solo paso. Esto evita que el agente encadene llamadas sueltas y garantiza el batch. Para depurar manualmente puedes ejecutar `LING_UI_BATCH_ONLY=0 node dist/ui-mcp.js`.
+
+### Flujo web optimizado
+
+Para Firefox/Chrome nativo, `execute_ui_actions` acepta:
+
+```json
+[
+  { "op": "open_app", "app": "firefox", "url": "https://example.org" },
+  { "op": "navigate", "url": "https://example.org", "new_tab": true },
+  { "op": "find", "role": "link", "text": "Example", "use_first": true },
+  { "op": "click" },
+  { "op": "get_url" },
+  { "op": "press", "key": "ctrl+w" }
+]
+```
+
+- `navigate` detecta el navegador nativo y espera el cambio de título (máximo 2.5 s). No requiere `wayland_key` ni `sleep`.
+- `press` acepta acordes (`ctrl+t`, `ctrl+l`, `ctrl+w`, `alt+Left`).
+- `get_url` lee la barra de direcciones y usa el portapapeles si Firefox/Chrome la muestran recortada; restaura el portapapeles de texto.
+- `inspect_ui` en navegadores devuelve solo el `document web` visible: sin menús, bookmarks ni pestañas de fondo.
+- Para YouTube: `yt-dlp --flat-playlist --print "%(id)s" "ytsearch1:QUERY"` + `navigate` a `https://www.youtube.com/watch?v=ID` evita conducir el buscador por UI.
 
 ### Caché, eventos e invalidación
 

@@ -212,4 +212,9 @@ export interface UiStepResult {
   tab?: number;
   tabs?: number;
   verified?: boolean | null;
+  app?: string;
+  pid?: number;
+  window?: string;
+  method?: string;
+  session?: string;
 }
