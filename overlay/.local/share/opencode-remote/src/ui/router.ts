@@ -956,7 +956,12 @@ export class UiRouter {
   private async assertText(
     text: string,
     target: UiTarget = "active",
+    timeoutMs = 0,
   ): Promise<{ found: boolean; route: UiRoute }> {
+    if (timeoutMs > 0) {
+      const waited = await this.waitForText(text, timeoutMs, target);
+      if (waited.found) return { found: true, route: waited.route };
+    }
     if (target === "browser" || (target === "active" && (await this.isActiveWeb()))) {
       return { found: await this.browser.textIncludes(text), route: "web" };
     }
@@ -1165,7 +1170,11 @@ export class UiRouter {
             const target =
               (step.target as UiTarget | undefined) ??
               (routeHint === "browser" ? "browser" : "active");
-            const assertion = await this.assertText(String(step.text ?? ""), target);
+            const assertion = await this.assertText(
+              String(step.text ?? ""),
+              target,
+              typeof step.timeout_ms === "number" ? step.timeout_ms : 1000,
+            );
             if (!assertion.found) {
               throw new BridgeError(
                 "assertion_failed",
