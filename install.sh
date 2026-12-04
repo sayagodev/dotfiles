@@ -920,6 +920,66 @@ do_voxtype() {
 # -------------------------------------------------------------
 # OpenCode remoto (Telegram + MCP de Hyprland, opcional)
 # -------------------------------------------------------------
+
+# Dependencias que el router semántico necesita en tiempo de ejecución.
+# --only agent no ejecuta do_native, así que las resolvemos aquí para que
+# una instalación desde cero no dependa de recordar paquetes a mano.
+agent_ensure_deps() {
+    if ! have pacman; then
+        fail "pacman no está disponible" "Este repo asume Arch Linux"
+        return 1
+    fi
+
+    local -a missing=()
+    local pkg
+    for pkg in jq grim wtype tesseract tesseract-data-eng imagemagick \
+        python python-gobject at-spi2-core curl tar git tmux kitty; do
+        pacman -Qq "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
+    done
+    have chromium || have google-chrome || have google-chrome-stable || missing+=(chromium)
+    have node || missing+=(nodejs)
+    have npm || missing+=(npm)
+
+    if ((${#missing[@]})); then
+        mapfile -t missing < <(printf '%s\n' "${missing[@]}" | sort -u)
+        if ((DRY_RUN)); then
+            info "[dry-run] sudo pacman -S --needed --noconfirm ${missing[*]}"
+        elif run_logged "instalando dependencias del agente (${#missing[@]} paquetes)" \
+            sudo pacman -S --needed --noconfirm "${missing[@]}"; then
+            ok "dependencias del agente instaladas (${missing[*]})"
+        else
+            fail "no se pudieron instalar las dependencias del agente" \
+                "Ejecuta: sudo pacman -S --needed ${missing[*]}"
+            return 1
+        fi
+    else
+        ok "dependencias del agente ya presentes"
+    fi
+
+    if ((DRY_RUN)); then
+        return 0
+    fi
+
+    for cmd in jq grim wtype tesseract magick python3 kitty; do
+        if ! have "$cmd"; then
+            fail "falta $cmd después de instalar dependencias" \
+                "Revisa el log: $LOG_FILE"
+            return 1
+        fi
+    done
+    if ! python3 -c 'import gi; gi.require_version("Atspi", "2.0")' >/dev/null 2>&1; then
+        fail "Python no puede cargar el typelib Atspi" \
+            "Instala python-gobject y at-spi2-core, y comprueba: python3 -c 'import gi; gi.require_version(\"Atspi\", \"2.0\")'"
+        return 1
+    fi
+    have chromium || have google-chrome || have google-chrome-stable || {
+        fail "falta Chromium/Chrome" "sudo pacman -S chromium"
+        return 1
+    }
+    ok "Python + Atspi, Chromium y utilidades listos"
+    return 0
+}
+
 do_agent() {
     step "OpenCode remoto (Telegram + MCP de Hyprland)"
 
@@ -928,6 +988,8 @@ do_agent() {
         warn "ejecuta esta categoría dentro de una sesión Hyprland"
         return
     fi
+    agent_ensure_deps || return
+
     if ! have node; then
         fail "falta node" \
             "Instala nvm con ./install.sh --tools y abre un shell nuevo, o: sudo pacman -S nodejs npm"
@@ -1296,22 +1358,44 @@ EOF
         return
     }
     systemctl --user daemon-reload >>"$LOG_FILE" 2>&1 || true
-    if systemctl --user enable opencode-telegram.service >>"$LOG_FILE" 2>&1; then
-        ok "opencode-telegram.service habilitado"
+    if [[ ${AGENT_DISABLE_TELEGRAM:-0} == 1 ]]; then
+        systemctl --user disable opencode-telegram.service >>"$LOG_FILE" 2>&1 || true
+        systemctl --user stop opencode-telegram.service >>"$LOG_FILE" 2>&1 || true
+        ok "bot de Telegram desactivado y apagado (AGENT_DISABLE_TELEGRAM=1)"
     else
-        warn "no se pudo habilitar el servicio" \
-            "Ejecuta: systemctl --user enable opencode-telegram.service"
+        if systemctl --user enable opencode-telegram.service >>"$LOG_FILE" 2>&1; then
+            ok "opencode-telegram.service habilitado"
+        else
+            warn "no se pudo habilitar el servicio" \
+                "Ejecuta: systemctl --user enable opencode-telegram.service"
+        fi
+
+        if [[ ${AGENT_SKIP_TELEGRAM:-0} == 1 ]]; then
+            warn "bot no iniciado (AGENT_SKIP_TELEGRAM=1)"
+        elif [[ -f $env_file ]]; then
+            if systemctl --user restart opencode-telegram.service >>"$LOG_FILE" 2>&1; then
+                ok "bot de Telegram iniciado"
+            else
+                warn "no se pudo iniciar el bot" \
+                    "Revisa: systemctl --user status opencode-telegram"
+            fi
+        else
+            warn "el servicio queda habilitado pero no iniciado; configura el bot y ejecuta: systemctl --user start opencode-telegram"
+        fi
     fi
 
-    if [[ -f $env_file ]]; then
-        if systemctl --user restart opencode-telegram.service >>"$LOG_FILE" 2>&1; then
-            ok "bot de Telegram iniciado"
-        else
-            warn "no se pudo iniciar el bot" \
-                "Revisa: systemctl --user status opencode-telegram"
-        fi
+    if ((DRY_RUN)); then
+        info "[dry-run] cd $dst && node test/ui-e2e.mjs"
+    elif [[ ${AGENT_SKIP_E2E:-0} == 1 ]]; then
+        warn "prueba E2E omitida (AGENT_SKIP_E2E=1)"
     else
-        warn "el servicio queda habilitado pero no iniciado; configura el bot y ejecuta: systemctl --user start opencode-telegram"
+        mkdir -p "$dst/docs" >>"$LOG_FILE" 2>&1 || true
+        if (cd "$dst" && node test/ui-e2e.mjs >>"$LOG_FILE" 2>&1); then
+            ok "prueba E2E semántica (34 checks)"
+        else
+            fail "la prueba E2E semántica falló" \
+                "Revisa $LOG_FILE y ejecuta: cd $dst && node test/ui-e2e.mjs"
+        fi
     fi
 }
 

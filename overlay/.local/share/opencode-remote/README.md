@@ -68,6 +68,32 @@ bash test/e2e.sh              # suite histórica del CLI y MCPs existentes
 
 `test/ui-e2e.mjs` levanta sus propios fixtures (GTK4 y servidor HTTP local). No usa cuentas externas ni datos personales. Las únicas capturas son el bloque explícito de fallback visual.
 
+### Instalación automática desde dotfiles
+
+El instalador `--only agent` instala las dependencias que falten con `pacman` (`jq`, `grim`, `wtype`, `tesseract`, `tesseract-data-eng`, `imagemagick`, `python`, `python-gobject`, `at-spi2-core`, `chromium`, `kitty`, `tmux`, etc.), compila, crea los envoltorios, configura OpenCode y ejecuta el E2E semántico de 34 checks. Si no hay Node/npm, también los instala.
+
+```bash
+cd ~/dotfiles
+git pull --ff-only
+./install.sh --only agent --dry-run
+./install.sh --only agent
+```
+
+Variables útiles:
+
+```bash
+# En una máquina secundaria: instalar pero dejar el bot apagado y desactivado
+AGENT_DISABLE_TELEGRAM=1 ./install.sh --only agent
+
+# Instalar y dejar el bot habilitado pero sin arrancarlo
+AGENT_SKIP_TELEGRAM=1 ./install.sh --only agent
+
+# Omitir la prueba E2E (no recomendado si quieres validar la instalación)
+AGENT_SKIP_E2E=1 ./install.sh --only agent
+```
+
+El E2E abre ventanas de prueba GTK/kitty durante unos segundos y las cierra. Si falla, el instalador deja el log en `~/.local/state/dotfiles/install.log` y muestra el comando exacto para repetirlo.
+
 Los resultados medidos están en [`docs/measurements.json`](docs/measurements.json), [`docs/e2e-results.json`](docs/e2e-results.json), [`docs/app-coverage.json`](docs/app-coverage.json), [`docs/real-apps-e2e.json`](docs/real-apps-e2e.json), [`docs/agent-e2e.json`](docs/agent-e2e.json) y [`docs/agent-batch-e2e.json`](docs/agent-batch-e2e.json). El análisis está en [`docs/audit.md`](docs/audit.md), [`docs/architecture.md`](docs/architecture.md) y [`docs/results.md`](docs/results.md).
 
 ## Herramientas del router (`ui`)
